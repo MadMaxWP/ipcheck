@@ -27,7 +27,7 @@ foreach( [ 'PROXYCHECK_KEY', 'VPNAPI_KEY', 'IPHUNTER_KEY', 'IPHUB_KEY', 'IPQS_KE
 $db = @ipcheckToolsDb();
 $ok = !$db->connect_errno && $db->select_db( ipcheckEnv( 'TOOL_TOOLSDB_USER' ) . $intdbname );
 report( 'ToolsDB', $ok, $ok ? '' : 'error ' . ( $db->connect_errno ?: $db->errno ) );
-foreach( [ 'aws', 'azure', 'google' ] as $cloud ) {
+foreach( [ 'aws', 'google', 'azure', 'oracle', 'digitalocean', 'linode', 'vultr', 'icloud' ] as $cloud ) {
 	$res = $ok ? $db->query( "SELECT src_fetched FROM cloud_sources WHERE src_provider = '$cloud'" ) : false;
 	$fetched = $res ? $res->fetch_column() : false;
 	report( "$cloud ranges", $fetched !== false && $fetched > time() - 14 * 86400,
