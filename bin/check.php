@@ -14,7 +14,6 @@ function report( string $label, bool $ok, string $note = '', bool $required = tr
 report( 'PHP', true, PHP_VERSION );
 report( 'TOOL_DATA_DIR', getenv( 'TOOL_DATA_DIR' ) !== false, IPCHECK_DATA );
 report( 'APCu', extension_loaded( 'apcu' ) );
-report( 'webhostconfig.php readable', is_readable( IPCHECK_DATA . '/webhostconfig.php' ) );
 report( 'whitelist.php readable', is_readable( IPCHECK_DATA . '/whitelist.php' ), '', false );
 foreach( [ 'OAUTH_CONSUMER_KEY', 'OAUTH_CONSUMER_SECRET', 'TOOL_TOOLSDB_USER', 'TOOL_TOOLSDB_PASSWORD',
 	'TOOL_REPLICA_USER', 'TOOL_REPLICA_PASSWORD' ] as $name ) {
