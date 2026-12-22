@@ -20,4 +20,53 @@ function getLimits() {
 	return( $lservice );
 }
 
+// Hosting companies by ASN. Owners checked against RIPEstat in December 2026.
+function getWebhosts() {
+	return [
+		'A2 Hosting' => [ 55293 ],
+		'Akamai / Linode' => [ 63949 ],
+		'Alibaba Cloud' => [ 45102 ],
+		'American Internet Services' => [ 6130 ],
+		'Clouvider' => [ 62240 ],
+		'ColoCrossing' => [ 36352 ],
+		'Contabo' => [ 51167 ],
+		'Datacamp / CDN77' => [ 60068, 212238 ],
+		'DigitalOcean' => [ 14061 ],
+		'DreamHost' => [ 26347 ],
+		'EstNOC' => [ 206804 ],
+		'FranTech / BuyVM' => [ 53667 ],
+		'GoDaddy' => [ 26496, 397515, 397522 ],
+		'GSL Networks' => [ 137409 ],
+		'Hetzner' => [ 24940 ],
+		'Hivelocity' => [ 29802 ],
+		'Hostinger' => [ 47583, 204915 ],
+		'Hostwinds' => [ 54290 ],
+		'Hydra Communications' => [ 25369, 58325 ],
+		'InMotion Hosting' => [ 22611, 54641 ],
+		'Internap' => [ 14636 ],
+		'Interserver' => [ 19318 ],
+		'IONOS' => [ 8560 ],
+		'Latitude.sh' => [ 396356 ],
+		'Leaseweb' => [ 60781 ],
+		'Liquid Web' => [ 32244, 53824 ],
+		'M247' => [ 9009 ],
+		'Melbicom' => [ 49287, 56630 ],
+		'Namecheap' => [ 22612 ],
+		'Oracle Cloud' => [ 31898 ],
+		'OVH' => [ 16276 ],
+		'PacketFabric' => [ 15570, 17675, 24247, 24295 ],
+		'Performive' => [ 46562 ],
+		'PrivateSystems' => [ 63410 ],
+		'Psychz Networks' => [ 40676 ],
+		'Rackspace' => [ 15395, 19994, 27357, 33070, 45187 ],
+		'Scaleway' => [ 12876 ],
+		'Servers.com' => [ 7979 ],
+		'Simple Cloud Solution' => [ 63008 ],
+		'Tencent Cloud' => [ 132203 ],
+		'Unified Layer' => [ 46606 ],
+		'Unitas Global' => [ 10912, 10913, 11855, 12178, 12179, 12180, 12182, 13789, 13791, 14742, 14743, 14744, 14745, 19024, 30282 ],
+		'Vultr' => [ 20473 ],
+	];
+}
+
 ?>
