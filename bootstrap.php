@@ -1,12 +1,9 @@
 <?php
 // Shared setup for the Toolforge build service image.
 // Secrets come from `toolforge envvars`, lookups are cached in APCu and
-// counters live in ToolsDB. NFS is only read, never written.
+// counters live in ToolsDB. NFS is not used.
 
 require_once __DIR__ . '/vendor/autoload.php';
-
-// Tool home on NFS (needs --mount=all). Falls back to the repo for local use.
-define( 'IPCHECK_DATA', rtrim( getenv( 'TOOL_DATA_DIR' ) ?: __DIR__, '/' ) );
 
 // PHP 8.1+ throws mysqli_sql_exception by default; keep the old behavior.
 mysqli_report( MYSQLI_REPORT_OFF );
