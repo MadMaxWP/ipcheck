@@ -87,5 +87,60 @@
 		<button type="submit" class="btn btn-default">Submit</button>
 	</form>
 	{% if wikitext %}<pre>{{ wikitext }}</pre>{% endif %}
+
+{% elseif page == 'cidr' %}
+	<form action="cidr.php" method="get" style="margin-bottom: 20px">
+		<div class="form-group">
+			<label for="range">IP range</label>
+			<input type="text" class="form-control" id="range" name="range" placeholder="192.0.2.0/24 or 2001:db8::/32" value="{{ range }}" required>
+		</div>
+		<button type="submit" class="btn btn-default">Submit</button>
+	</form>
+
+{% elseif page == 'rangecalc' %}
+	<p>Finds the smallest range that covers a list of IPs.</p>
+	<form action="rangecalc.php" method="post" style="margin-bottom: 20px">
+		<div class="form-group">
+			<label for="ips">IP addresses, one per line</label>
+			<textarea class="form-control" id="ips" name="ips" rows="6" placeholder="192.0.2.10&#10;192.0.2.50" required>{{ ips }}</textarea>
+		</div>
+		<button type="submit" class="btn btn-default">Submit</button>
+	</form>
+{% endif %}
+
+{% if info ?? null %}
+	{% set enwiki = 'https://en.wikipedia.org/wiki/' %}
+	<div class="panel panel-default">
+		<div class="panel-heading clearfix">
+			<button type="button" class="btn btn-default btn-xs pull-right" data-copy="{{ info.cidr }}" onclick="navigator.clipboard.writeText(this.dataset.copy); this.textContent = 'Copied'">Copy</button>
+			<h3 class="panel-title"><strong>{{ info.cidr }}</strong></h3>
+		</div>
+		<table class="table">
+			<tbody>
+				{% if count is defined %}<tr><th scope="row">IPs entered</th><td>{{ count|number_format }}</td></tr>{% endif %}
+				<tr><th scope="row">First address</th><td style="word-break: break-word">{{ info.start }}</td></tr>
+				<tr><th scope="row">Last address</th><td style="word-break: break-word">{{ info.end }}</td></tr>
+				<tr><th scope="row">Total addresses</th><td>{{ info.total }}</td></tr>
+				{% if info.nets64 is defined %}<tr><th scope="row">/64 networks</th><td>{{ info.nets64 }}</td></tr>{% endif %}
+				{% if page == 'cidr' and info.v4 %}
+				<tr><th scope="row">Usable hosts</th><td>{{ info.usable }}</td></tr>
+				<tr><th scope="row">First host</th><td>{{ info.firsthost }}</td></tr>
+				<tr><th scope="row">Last host</th><td>{{ info.lasthost }}</td></tr>
+				<tr><th scope="row">Subnet mask</th><td>{{ info.mask }}</td></tr>
+				<tr><th scope="row">Wildcard mask</th><td>{{ info.wildcard }}</td></tr>
+				{% endif %}
+			</tbody>
+		</table>
+		<div class="panel-footer">
+			{% if info.contribs %}<a href="{{ enwiki }}Special:Contributions/{{ info.cidr }}">enwiki contribs</a> | {% endif %}
+			{% if info.blockable %}
+			<a href="https://en.wikipedia.org/w/index.php?title=Special:BlockList&wpTarget={{ info.cidr|url_encode }}">enwiki blocks</a> |
+			<a href="{{ enwiki }}Special:Block/{{ info.cidr }}">block on enwiki</a> |
+			<a href="https://meta.wikimedia.org/wiki/Special:GlobalBlock/{{ info.cidr }}">block globally</a>
+			{% else %}
+			Too wide to block. The limit is /{{ info.v4 ? '16' : '19' }}.{% if info.v4 %} <a href="expand.php?range={{ info.cidr|url_encode }}">Split it into /16 ranges</a>{% endif %}
+			{% endif %}
+		</div>
+	</div>
 {% endif %}
 {% endblock %}
