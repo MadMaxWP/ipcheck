@@ -24,11 +24,21 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE. */
 
 require_once __DIR__ . '/../bootstrap.php';
-$mysqli = ipcheckToolsDb( ipcheckEnv( 'TOOL_TOOLSDB_USER' ) . '__ipcheck' );
-
 $twig = ipcheckTwig();
 $currentver = ipcheckVersion();
 
+
+// These queries read the whole log table, so keep the result for ten minutes.
+$cached = ipcheckCache()->getItem( 'stats' );
+if( $cached->isHit() ) {
+	echo $twig->render( 'base.html.twig', $cached->get() + [ 'stats' => '1', 'currentver' => $currentver ] );
+	exit;
+}
+$mysqli = ipcheckToolsDb( ipcheckEnv( 'TOOL_TOOLSDB_USER' ) . '__ipcheck' );
+if( $mysqli->connect_errno ) {
+	http_response_code( 503 );
+	exit( 'The IPCheck database is temporarily unavailable. Please try again shortly.' );
+}
 
 $month = date( "n" );
 $year = date( "Y" );
@@ -83,15 +93,15 @@ $c = mysqli_fetch_array( $res );
 $alltime_num = $c['num'];
 
 
-echo $twig->render( 'base.html.twig', [
-	'stats' => '1',
+$data = [
 	'thismonth' => $thismonth,
-	'currentver' => $currentver,
 	'alltime' => $alltime,
 	'alltime_num' => $alltime_num,
 	'lastmonth_num' => $lastmonth_num,
 	'thismonth_num' => $thismonth_num,
 	'distinctusers' => $distinctusers
-] );
-
-?>
+];
+$cached->set( $data );
+$cached->expiresAfter( 600 );
+ipcheckCache()->save( $cached );
+echo $twig->render( 'base.html.twig', $data + [ 'stats' => '1', 'currentver' => $currentver ] );
