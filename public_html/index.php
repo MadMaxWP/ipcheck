@@ -267,25 +267,11 @@ function checkWebhost( $pc, $ripe ) {
 	if( $asn === null ) {
 		return [ 'notice'=>'Hosting list not checked. No ASN found for this IP.' ];
 	}
-	$file = IPCHECK_DATA . '/webhostconfig.php';
-	$hosts = null;
-	if( is_readable( $file ) ) { include $file; }
-	$checked = false;
-	if( is_array( $hosts ) ) {
-		foreach( $hosts as $host ) {
-			if( !is_array( $host['asns'] ?? null ) ) { continue; }
-			foreach( $host['asns'] as $value ) {
-				$id = ipcheckASN( $value );
-				if( $id === null ) { continue; }
-				$checked = true;
-				if( $id !== $asn ) { continue; }
-				$name = $host['name'] ?? null;
-				$name = is_string( $name ) && trim( $name ) !== '' ? trim( $name ) : $asn;
-				return [ 'webhost'=>$name, 'asn'=>$asn ];
-			}
+	foreach( getWebhosts() as $name => $asns ) {
+		if( in_array( (int)substr( $asn, 2 ), $asns, true ) ) {
+			return [ 'webhost'=>$name, 'asn'=>$asn ];
 		}
 	}
-	if( !$checked ) { return [ 'asn'=>$asn, 'notice'=>"$asn — local hosting list unavailable." ]; }
 	$note = "$asn is absent from the local hosting list.";
 	if( ( $pc['result']['detections']['hosting'] ?? null ) === true ) {
 		$note .= ' Proxycheck flags this IP as hosting.';
