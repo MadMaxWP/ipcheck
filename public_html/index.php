@@ -130,6 +130,10 @@ function ipcheckProviderResult( $provider, $ip, $http, $raw ) {
 	if( $http >= 500 ) {
 		return [ 'error' => "Provider unavailable (HTTP $http)." ];
 	}
+	// IPHunter documents IPv4 only and answers IPv6 with HTTP 400.
+	if( $provider === 'iphunter' && $http === 400 && str_contains( $ip, ':' ) ) {
+		return [ 'result' => [ 'notice' => 'IPHunter did not accept this IPv6 address.' ] ];
+	}
 	$body = json_decode( $raw, true, 32 );
 	// Some services send an error in an HTTP 200 JSON response. Only
 	// display fixed local descriptions, never the remote body or URL.
@@ -877,7 +881,10 @@ function ipcheckSourceJson( $source, $ip, $key = '' ) {
 	$d = isset( $body['ip'] ) && is_array( $body['ip'] ) ? $body['ip'] : $body;
 	$number = $d['number'] ?? ( is_string( $d['ip'] ?? null ) ? $d['ip'] : null );
 	if( $number !== null && ( !is_string( $number ) || @inet_pton( $number ) !== inet_pton( $ip ) ) ) {
-		return [ 'error' => 'Mismatched IP in DShield response.' ];
+		// Never show data that belongs to another address.
+		return str_contains( $ip, ':' )
+			? [ 'result' => [ 'notice' => 'DShield has no usable result for this IPv6 address.' ] ]
+			: [ 'error' => 'Mismatched IP in DShield response.' ];
 	}
 	if( isset( $d['error'] ) || ( $d['status'] ?? '' ) === 'error' ) {
 		return [ 'error' => 'DShield could not process this lookup.' ];
@@ -1338,7 +1345,7 @@ if( isset( $need['vpnapi'] ) ) {
 // IPHunter.info setup
 if( isset( $need['ipHunter'] ) ) {
 	$out['ipHunter'] += ipcheckProviderLookup( 'iphunter', $ip, getenv( 'IPHUNTER_KEY' ) ?: ( $iphunterkey ?? '' ) );
-	if( isset( $out['ipHunter']['result'] ) ) {
+	if( isset( $out['ipHunter']['result']['block'] ) ) {
 		updateRes( $mysqli, 'res_iphunter', $out['ipHunter']['result']['block'] );
 	}
 }
