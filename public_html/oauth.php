@@ -38,12 +38,9 @@ $errorCode = 200;
 // ****************** END CONFIGURATION ******************
 
 // Setup the session cookie
-session_name( 'IPCheck' );
-$params = session_get_cookie_params();
-session_set_cookie_params(
-	$params['lifetime'],
-	dirname( $_SERVER['SCRIPT_NAME'] )
-);
+if ( session_status() !== PHP_SESSION_ACTIVE ) {
+	ipcheckSessionSetup();
+}
 
 /**
  * Start the session only if one is not already active.
@@ -512,8 +509,9 @@ function fetchAccessToken() {
 		exit(0);
 	}
 
-	// Save the access token
+	// Save the access token under a new session ID
 	ensureSession();
+	session_regenerate_id( true );
 	$_SESSION['tokenKey'] = $gTokenKey = $token->key;
 	$_SESSION['tokenSecret'] = $gTokenSecret = $token->secret;
 	session_write_close();
