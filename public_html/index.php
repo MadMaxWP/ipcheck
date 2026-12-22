@@ -315,12 +315,9 @@ $username = $username ?? '';
 $editcount = $editcount ?? 0;
 $registration = $registration ?? '';
 
-if( file_exists( IPCHECK_DATA . '/whitelist.php' ) ) {
-	include( IPCHECK_DATA . '/whitelist.php' );
-	if( isset( $whitelist ) && in_array( $username, $whitelist )  === TRUE ) {
-		$editcount = 999;
-		$age = 99999999;
-	}
+if( in_array( $username, getWhitelist(), true ) ) {
+	$editcount = 999;
+	$age = 99999999;
 }
 $fail = FALSE;
 if( !isset( $age ) ) {
