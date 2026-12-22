@@ -224,10 +224,10 @@ function ipcheckASN( $value ) {
 	return $id > 0 && $id < 4294967295 ? "AS$id" : null;
 }
 
-function checkWebhost( $pc ) {
-	$asn = ipcheckASN( $pc['result']['network']['asn'] ?? null );
+function checkWebhost( $pc, $ripe ) {
+	$asn = ipcheckASN( $pc['result']['network']['asn'] ?? $ripe['result']['asns'][0]['asn'] ?? null );
 	if( $asn === null ) {
-		return [ 'notice'=>'Hosting list not checked. No ASN available from Proxycheck.' ];
+		return [ 'notice'=>'Hosting list not checked. No ASN found for this IP.' ];
 	}
 	$file = IPCHECK_DATA . '/webhostconfig.php';
 	$hosts = null;
@@ -1070,7 +1070,9 @@ function ipcheckCloud( $mysqli, $ip ) {
 	$addr = @inet_pton( $ip );
 	if( $addr === false ) { return [ 'error'=>'Invalid IP address.' ]; }
 	$found = $absent = $unknown = [];
-	foreach( [ 'aws'=>'AWS', 'google'=>'Google Cloud', 'azure'=>'Azure' ] as $id=>$label ) {
+	$providers = [ 'aws'=>'AWS', 'google'=>'Google Cloud', 'azure'=>'Azure', 'oracle'=>'Oracle Cloud',
+		'digitalocean'=>'DigitalOcean', 'linode'=>'Linode', 'vultr'=>'Vultr' ];
+	foreach( $providers as $id=>$label ) {
 		$match = ipcheckCloudMatch( $mysqli, $id, $addr );
 		if( $match === null ) { $unknown[] = $label; }
 		elseif( $match ) { $found[] = $label; }
@@ -1083,6 +1085,52 @@ function ipcheckCloud( $mysqli, $ip ) {
 	if( $unknown ) { $notes[] = 'Current ranges unavailable for ' . implode( ', ', $unknown ) . '.'; }
 	if( $notes ) { $result['notice'] = implode( ' ', $notes ); }
 	return [ 'result'=>$result ];
+}
+
+function ipcheckRelay( $mysqli, $ip ) {
+	$match = ipcheckCloudMatch( $mysqli, 'icloud', inet_pton( $ip ) );
+	return $match === null ? [ 'error'=>'Current Private Relay list unavailable.' ] : [ 'result'=>[ 'icloudrelay'=>$match ] ];
+}
+
+function ipcheckRipe( $ip ) {
+	$response = ipcheckV4Request( 'https://stat.ripe.net/data/prefix-overview/data.json?resource=' . rawurlencode( $ip ) . '&sourceapp=toolforge-ipcheck' );
+	if( isset( $response['error'] ) ) { return $response; }
+	$data = $response['data']['data'] ?? null;
+	if( ( $response['data']['status'] ?? '' ) !== 'ok' || !is_bool( $data['announced'] ?? null ) || !is_array( $data['asns'] ?? null ) ) {
+		return [ 'error'=>'No valid RIPEstat result returned.' ];
+	}
+	if( !$data['announced'] ) { return [ 'result'=>[ 'announced'=>false, 'notice'=>'This IP is not announced on the internet.' ] ]; }
+	$asns = [];
+	foreach( $data['asns'] as $row ) {
+		$asn = ipcheckASN( $row['asn'] ?? null );
+		if( $asn !== null ) { $asns[] = [ 'asn'=>$asn, 'holder'=>is_string( $row['holder'] ?? null ) ? $row['holder'] : '' ]; }
+	}
+	$prefix = is_string( $data['resource'] ?? null ) && ipcheckWmTarget( $ip, $data['resource'] ) !== null ? $data['resource'] : null;
+	if( !$asns || $prefix === null ) { return [ 'error'=>'No valid RIPEstat result returned.' ]; }
+	return [ 'result'=>[ 'announced'=>true, 'prefix'=>$prefix, 'asns'=>$asns ] ];
+}
+
+// Count the sources that call this IP a VPN, proxy or Tor node.
+// Sources without a usable answer are left out, and so is the inconclusive
+// block value 2 of IPHub and IPHunter. Their value 1 only means non-residential.
+function ipcheckSummary( $out ) {
+	$r = fn( $id ) => $out[$id]['result'] ?? [];
+	$pc = $r( 'proxycheck' )['detections'] ?? null;
+	$ipqs = $r( 'ipQualityScore' );
+	$vpnapi = $r( 'vpnapi' );
+	$votes = [
+		'proxycheck' => $pc === null ? null : in_array( true, [ $pc['proxy'] ?? null, $pc['vpn'] ?? null, $pc['tor'] ?? null ], true ),
+		'getIPIntel' => isset( $r( 'getIPIntel' )['chance'] ) ? $r( 'getIPIntel' )['chance'] > 90 : null,
+		'ipQualityScore' => isset( $ipqs['proxy'] ) ? $ipqs['proxy'] || $ipqs['vpn'] || $ipqs['tor'] : null,
+		'ipHub' => [ false, true ][$r( 'ipHub' )['block'] ?? 2] ?? null,
+		'vpnapi' => isset( $vpnapi['vpnOrProxy'] ) ? $vpnapi['vpnOrProxy'] || $vpnapi['tor'] : null,
+		'ipHunter' => [ false, true ][$r( 'ipHunter' )['block'] ?? 2] ?? null,
+		'tor' => $r( 'tor' )['tornode'] ?? null,
+	];
+	$votes = array_filter( $votes, 'is_bool' );
+	$flagged = array_keys( array_filter( $votes ) );
+	return [ 'flagged'=>count( $flagged ), 'checked'=>count( $votes ),
+		'sources'=>array_map( fn( $id ) => $out[$id]['title'] . ( str_starts_with( $id, 'ipHu' ) ? ' (non-residential)' : '' ), $flagged ) ];
 }
 
 if( isset( $theip ) ) { $ip = $theip; } else { $ip = $_GET['ip'] ?? ''; }
@@ -1126,6 +1174,9 @@ $out = [
 	'proxycheck' => [
 		'title' => 'proxycheck.io'
 	],
+	'ripestat' => [
+		'title' => 'RIPEstat'
+	],
 	'getIPIntel' => [
 		'title' => 'GetIPIntel'
 	],
@@ -1156,6 +1207,9 @@ $out = [
 	'computeHosts' => [
 		'title' => 'Compute Hosts'
 	],
+	'icloudRelay' => [
+		'title' => 'iCloud Private Relay'
+	],
 	'sorbs' => [
 		'title' => 'SORBS DNSBL', 'status' => 'retired'
 	],
@@ -1182,7 +1236,7 @@ $cache = ipcheckCache();
 $need = [];
 $checkedTimes = [];
 $expiryTimes = [];
-foreach( [ 'getIPIntel', 'ipQualityScore', 'ipHub', 'vpnapi', 'ipHunter', 'ipstack',
+foreach( [ 'ripestat', 'getIPIntel', 'ipQualityScore', 'ipHub', 'vpnapi', 'ipHunter', 'ipstack',
 	'stopforumspam', 'tor', 'spamhaus', 'spamcop', 'dshield', 'portscan' ] as $id ) {
 	if( !isset( $out[$id] ) ) { continue; }
 	$item = $cache->getItem( "row.$id.$hex" );
@@ -1191,6 +1245,15 @@ foreach( [ 'getIPIntel', 'ipQualityScore', 'ipHub', 'vpnapi', 'ipHunter', 'ipsta
 	$out[$id] = $saved['row'];
 	$checkedTimes[] = $saved['checked'];
 	$expiryTimes[] = $saved['expires'];
+}
+
+// RIPEstat setup
+if( isset( $need['ripestat'] ) ) {
+	if( reportHit( 'ripestat' ) ) {
+		$out['ripestat']['error'] = 'IPCheck local query limit reached.';
+	} else {
+		$out['ripestat'] += ipcheckRipe( $ip );
+	}
 }
 
 // GetIPIntel.net setup
@@ -1391,23 +1454,24 @@ logit( $username, $ip, ( $apimode === "true" ? "api" : "manual" ) . $mtype, $nee
 
 $out['proxycheck'] = ipcheckPCRow( $ip, getenv( 'PROXYCHECK_KEY' ) ?: ( $proxycheckkey ?? '' ), $mysqli, $refresh || ( $_GET['refreshproxycheck'] ?? '' ) === '1' );
 $out['webhost'] = [ 'title'=>'ASN Webhost Detection' ];
-$out['webhost']['result'] = checkWebhost( $out['proxycheck'] );
+$out['webhost']['result'] = checkWebhost( $out['proxycheck'], $out['ripestat'] );
 $out['computeHosts'] = [ 'title'=>'Compute Hosts' ] + ipcheckCloud( $mysqli, $ip );
+$out['icloudRelay'] += ipcheckRelay( $mysqli, $ip );
 unset( $out['hola'] );
 // Run after authentication, outside the general reputation cache.
 $wmForce = $refresh || ( $_GET['refreshblocks'] ?? '' ) === '1';
-$wmRows = [ 'globalblocks'=>ipcheckWmRow( $ip, false, $wmForce ) ];
-if( ( $_GET['enwiki'] ?? '' ) === '1' ) {
-	$wmRows['enwikiBlocks'] = ipcheckWmRow( $ip, true, $wmForce );
-}
-$out = $wmRows + $out;
+$out = [
+	'globalblocks'=>ipcheckWmRow( $ip, false, $wmForce ),
+	'enwikiBlocks'=>ipcheckWmRow( $ip, true, $wmForce ),
+] + $out;
+$summary = ipcheckSummary( $out );
 $host = gethostbyaddr( $ip );
 if( $host === FALSE || $host == $ip ) { $hostname = $ip; } else { $hostname = "$ip - $host"; }
 
 if( $apimode === "true" ) {
     $out['sorbs'] = [ 'title' => 'SORBS DNSBL', 'status' => 'retired' ];
     $out['hola'] = [ 'title'=>'Hola', 'status'=>'inactive' ];
-    echo json_encode( $out );
+    echo json_encode( [ 'summary'=>$summary ] + $out );
 } else {
     unset( $out['sorbs'] );
     echo $twig->render( 'results.html.twig', [
@@ -1416,6 +1480,7 @@ if( $apimode === "true" ) {
 		'currentver' => $currentver,
 		'ip' => $ip,
         'out' => $out,
+		'summary' => $summary,
 		'wikiurl' => $wikiurl,
 		'ipbase' => $ipbase,
 		'apikey' => $apikey,
