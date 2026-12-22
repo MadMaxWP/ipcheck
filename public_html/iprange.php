@@ -21,86 +21,45 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE. */
-function showfooter() {
-	echo '<br />
-	IP Range Resolver by [[<a href="https://en.wikipedia.org/wiki/User:SQL">User:SQL</a>]]<br />Check out <a href="https://tools.wmflabs.org/aivanalysis/queries/">my other tools</a>!<br />
-	</body></html>';
-}
+require_once __DIR__ . '/../bootstrap.php';
 
-function showheader() {
-	echo '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"> 
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
-<head>
-<meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1" />
-<title>IP Range Resolver</title>
-</head><body>
-<H1>IP Range Resolver</H1>';
-}
-function showform() {
-	echo '
-	<form action="iprange.php" method="get">
-	  <h3>IP Range:
-	  <input type="text" name="ipbase" value= "0.0.0" size = "12">.<input type="text" name="ipstart" value = "0" size = "2">-<input type="text" name="ipend" value = "255" size = "2"></h3>
-	  <br><br>
-	  <input type="submit" value="Submit">
-	</form>';
-
-}
-if( @!isset($_GET['ipbase']) | @!isset($_GET['ipstart']) | @!isset($_GET['ipend']) ) {
-	showheader();
-	showform();
-	showfooter();
-	die();
-} else {
-	foreach( array( 'ipbase' => '/^\d{1,3}\.\d{1,3}\.\d{1,3}$/D', 'ipstart' => '/^\d{1,3}$/D', 'ipend' => '/^\d{1,3}$/D' ) as $field => $pattern ) {
-		if( !is_string( $_GET[$field] ) || !preg_match( $pattern, $_GET[$field] ) ) {
-			showheader();
-			echo "<h3>Invalid range</h3>";
-			showform();
-			showfooter();
-			die();
+function ipcheckRangeError( string $base, string $start, string $end ): string {
+	if( filter_var( "$base.0", FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) === false ) {
+		return 'Invalid base IP';
+	}
+	foreach( [ 'start' => $start, 'end' => $end ] as $name => $value ) {
+		if( !preg_match( '/^\d{1,3}$/D', $value ) || $value > 255 ) {
+			return "Invalid range $name";
 		}
 	}
-	$range_start = $_GET['ipstart'];
-	$range_end = $_GET['ipend'];
-	$range = $_GET['ipbase'];
-	$rangebasecheck = explode( ".", $_GET['ipbase'] );
-	if( $rangebasecheck[0] < 0 | $rangebasecheck[0] > 255 | $rangebasecheck[1] < 0 | $rangebasecheck[1] > 255 | $rangebasecheck[2] < 0 | $rangebasecheck[2] > 255 ) {
-		showheader();
-		echo "<h3>Invalid base IP</h3>";
-		showform();
-		showfooter();
-		die();	
-	}
-	if( $range_start < 0 | $range_start > 255 ) {
-		showheader();
-		echo "<h3>Invalid range start</h3>";
-		showform();
-		showfooter();
-		die();	
-	}
-	if( $range_end < 0 | $range_end > 255 ) {
-		showheader();
-		echo "<h3>Invalid range start</h3>";
-		showform();
-		showfooter();
-		die();	
+	return (int)$start > (int)$end ? 'Range start is after range end' : '';
+}
+
+$input = [];
+foreach( [ 'ipbase', 'ipstart', 'ipend' ] as $field ) {
+	$input[$field] = is_string( $_GET[$field] ?? null ) ? trim( $_GET[$field] ) : '';
+}
+$submitted = isset( $_GET['ipbase'], $_GET['ipstart'], $_GET['ipend'] );
+$error = $submitted ? ipcheckRangeError( $input['ipbase'], $input['ipstart'], $input['ipend'] ) : '';
+
+$rows = [];
+$resolved = 0;
+if( $submitted && $error === '' ) {
+	for( $i = (int)$input['ipstart']; $i <= (int)$input['ipend']; $i++ ) {
+		$ip = $input['ipbase'] . ".$i";
+		$host = gethostbyaddr( $ip );
+		$host = $host === false || $host === $ip ? '' : $host;
+		$resolved += $host === '' ? 0 : 1;
+		$rows[] = [ 'ip' => $ip, 'host' => $host ];
 	}
 }
 
-$iprange = array();
-for( $range_add = $range_start; $range_add <= $range_end; $range_add++ ) {
-	$iprange["$range.$range_add"] = gethostbyaddr( "$range.$range_add" );
-}
-
-showheader();
-foreach( $iprange as $ip=>$resolv ) {
-	$resolv = htmlspecialchars( (string)$resolv, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
-	if( $ip == $resolv ) {
-		$resolv = "NotResolved";
-	}
-	echo "$ip - $resolv ( <a href=\"https://tools.wmflabs.org/whois/gateway.py?lookup=true&ip=$ip\">who</a> / <a href=\"https://en.wikipedia.org/w/index.php?title=Special:BlockList&ip=$ip\">blocks</a> / <a href=\"https://tools.wmflabs.org/guc/?user=$ip\">global</a> ) <br />\n";
-}
-echo "<br /><br />\n";
-showform();
-showfooter();
+echo ipcheckTwig()->render( 'pages.html.twig', [
+	'page' => 'iprange',
+	'title' => 'IP Range Resolver',
+	'currentver' => ipcheckVersion(),
+	'input' => $input,
+	'error' => $error,
+	'rows' => $rows,
+	'resolved' => $resolved,
+] );
