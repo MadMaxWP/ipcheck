@@ -190,6 +190,8 @@ footer.col-sm-12{padding-bottom:15px}
             <div class="panel-heading"><h2 class="panel-title">Other tools</h2></div>
             <div class="list-group">
                 <a class="list-group-item" href="iprange.php">IP Range Resolver</a>
+                <a class="list-group-item" href="rangecalc.php">IP Range Calculator</a>
+                <a class="list-group-item" href="cidr.php">CIDR Subnet Calculator</a>
                 <a class="list-group-item" href="expand.php">Range Expander</a>
                 <a class="list-group-item" href="ipbe-grant.php">IPBE Links</a>
             </div>
