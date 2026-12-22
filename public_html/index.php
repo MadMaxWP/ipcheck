@@ -1478,7 +1478,9 @@ if( $host === FALSE || $host == $ip ) { $hostname = $ip; } else { $hostname = "$
 if( $apimode === "true" ) {
     $out['sorbs'] = [ 'title' => 'SORBS DNSBL', 'status' => 'retired' ];
     $out['hola'] = [ 'title'=>'Hola', 'status'=>'inactive' ];
-    echo json_encode( [ 'summary'=>$summary ] + $out );
+    header( 'Content-Type: application/json; charset=utf-8' );
+    header( 'X-Content-Type-Options: nosniff' );
+    echo json_encode( [ 'summary'=>$summary ] + $out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 } else {
     unset( $out['sorbs'] );
     echo $twig->render( 'results.html.twig', [
