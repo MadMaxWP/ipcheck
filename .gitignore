@@ -1,0 +1,11 @@
+/vendor/
+/cache/
+/stats/
+/sources/
+.idea/
+credentials.php
+oauth.ini
+webhostconfig.php
+whitelist.php
+replica.my.cnf
+*.log
