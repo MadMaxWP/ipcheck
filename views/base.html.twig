@@ -17,7 +17,7 @@
         </header>
         <section class="col-sm-9">
 			{% if username is defined %}
-            <form action="index.php" method="get">
+            <form action="index.php" method="get" style="margin-bottom: 20px">
                 <div class="form-group">
                     <label for="ip_input">IP address</label>
                     <input type="text" class="form-control" id="ip_input" name="ip" placeholder="8.8.8.8" value="{{ ip }}" required>
@@ -98,6 +98,8 @@
                 <div class="panel-heading"><h3 class="panel-title">Other tools</h3></div>
                 <div class="list-group">
                     <a class="list-group-item" href="iprange.php">IP Range Resolver</a>
+                    <a class="list-group-item" href="rangecalc.php">IP Range Calculator</a>
+                    <a class="list-group-item" href="cidr.php">CIDR Subnet Calculator</a>
                     <a class="list-group-item" href="expand.php">Range Expander</a>
                     <a class="list-group-item" href="ipbe-grant.php">IPBE Links</a>
                 </div>
