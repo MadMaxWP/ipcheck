@@ -1,0 +1,91 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ title }} - Proxy API Checker{% endblock %}
+
+{% block results %}
+<h2 style="margin-top: 0">{{ title }}</h2>
+{% if error ?? '' %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+
+{% if page == 'iprange' %}
+	<form action="iprange.php" method="get" class="form-inline" style="margin-bottom: 20px">
+		<div class="form-group">
+			<label for="ipbase">IP range</label>
+			<input type="text" class="form-control" id="ipbase" name="ipbase" placeholder="192.0.2" value="{{ input.ipbase }}" size="12" required>
+		</div>
+		<div class="form-group">
+			<label for="ipstart">from</label>
+			<input type="number" class="form-control" id="ipstart" name="ipstart" min="0" max="255" value="{{ input.ipstart == '' ? 0 : input.ipstart }}" required>
+		</div>
+		<div class="form-group">
+			<label for="ipend">to</label>
+			<input type="number" class="form-control" id="ipend" name="ipend" min="0" max="255" value="{{ input.ipend == '' ? 255 : input.ipend }}" required>
+		</div>
+		<button type="submit" class="btn btn-default">Submit</button>
+	</form>
+	{% if rows %}
+	<div class="panel panel-default">
+		<div class="panel-heading"><h3 class="panel-title"><strong>{{ input.ipbase }}.{{ input.ipstart }}-{{ input.ipend }}</strong> <small>{{ resolved }} of {{ rows|length }} resolved</small></h3></div>
+		<div class="table-responsive">
+		<table class="table table-condensed table-hover">
+			<thead><tr><th>IP</th><th>Hostname</th><th>Links</th></tr></thead>
+			<tbody>
+			{% for row in rows %}
+				<tr>
+					<td>{{ row.ip }}</td>
+					<td>{% if row.host %}{{ row.host }}{% else %}<span class="text-muted">Not resolved</span>{% endif %}</td>
+					<td style="white-space: nowrap"><a href="https://whois-referral.toolforge.org/gateway.py?lookup=true&ip={{ row.ip }}">whois</a> | <a href="https://en.wikipedia.org/w/index.php?title=Special:BlockList&ip={{ row.ip }}">blocks</a> | <a href="https://guc.toolforge.org/?user={{ row.ip }}">global contribs</a></td>
+				</tr>
+			{% endfor %}
+			</tbody>
+		</table>
+		</div>
+	</div>
+	{% endif %}
+
+{% elseif page == 'ipbe' %}
+	<form action="ipbe-grant.php" method="get" style="margin-bottom: 20px">
+		<div class="form-group">
+			<label for="user">User name</label>
+			<input type="text" class="form-control" id="user" name="user" value="{{ user }}" required>
+		</div>
+		<button type="submit" class="btn btn-default">Submit</button>
+	</form>
+	{% if user != '' %}
+	{% set enwiki = 'https://en.wikipedia.org/wiki/' %}
+	{% set name = user|url_encode %}
+	<div class="panel panel-default">
+		<div class="panel-heading"><h3 class="panel-title"><strong>{{ user }}</strong></h3></div>
+		<div class="list-group">
+			<a class="list-group-item" href="{{ enwiki }}Special:Contribs/{{ name }}">Contribs</a>
+			<a class="list-group-item" href="{{ enwiki }}User:{{ name }}">User page</a>
+			<a class="list-group-item" href="{{ enwiki }}User_talk:{{ name }}">Talk page</a>
+			<a class="list-group-item" href="{{ enwiki }}Special:CentralAuth/{{ name }}">CentralAuth</a>
+			<a class="list-group-item" href="{{ enwiki }}Special:UserRights/{{ name }}">User rights</a>
+			<a class="list-group-item" href="{{ enwiki }}Special:CheckUserLog?cuSearch={{ name }}&cuSearchType=target">CU log</a>
+			<a class="list-group-item" href="{{ enwiki }}Special:CheckUser/{{ name }}">CheckUser</a>
+			<a class="list-group-item" href="{{ enwiki }}WP:IPBELOG">IPBELOG</a>
+		</div>
+	</div>
+	<div class="panel panel-default">
+		<div class="panel-heading"><h3 class="panel-title"><strong>Text to copy</strong></h3></div>
+		<div class="panel-body">
+			<pre>{{ '{{' }}UserIPBE|{{ user }}{{ '}}' }} Insert reason here. ~~~~</pre>
+			<pre style="margin-bottom: 0">{{ '{{OTRS_ticket||}}' }}</pre>
+		</div>
+	</div>
+	{% endif %}
+
+{% elseif page == 'expand' %}
+	<form action="expand.php" method="get" style="margin-bottom: 20px">
+		<div class="form-group">
+			<label for="range">IP range</label>
+			<input type="text" class="form-control" id="range" name="range" placeholder="192.0.0.0/14" value="{{ range }}" required>
+		</div>
+		<div class="form-group">
+			<label for="company">Company (optional, added to the block reason)</label>
+			<input type="text" class="form-control" id="company" name="company" value="{{ company }}">
+		</div>
+		<button type="submit" class="btn btn-default">Submit</button>
+	</form>
+	{% if wikitext %}<pre>{{ wikitext }}</pre>{% endif %}
+{% endif %}
+{% endblock %}
