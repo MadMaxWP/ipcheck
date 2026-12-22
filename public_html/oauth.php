@@ -216,6 +216,7 @@ footer.col-sm-12{padding-bottom:15px}
                 <a target="_blank" rel="noopener noreferrer" class="list-group-item" href="https://getipintel.net/">GetIPIntel</a>
                 <a target="_blank" rel="noopener noreferrer" class="list-group-item" href="https://www.iphunter.info/">IPHunter</a>
                 <a target="_blank" rel="noopener noreferrer" class="list-group-item" href="https://vpnapi.io/">VPNAPI.io</a>
+                <a target="_blank" rel="noopener noreferrer" class="list-group-item" href="https://stat.ripe.net/">RIPEstat</a>
                 <a target="_blank" rel="noopener noreferrer" class="list-group-item" href="https://ipstack.com/">ipstack</a>
                 <a target="_blank" rel="noopener noreferrer" class="list-group-item" href="https://www.stopforumspam.com/">StopForumSpam</a>
                 
