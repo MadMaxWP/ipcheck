@@ -1,11 +1,6 @@
 <?php
-session_name( 'IPCheck' );
-$params = session_get_cookie_params();
-session_set_cookie_params(
-	$params['lifetime'],
-	dirname( $_SERVER['SCRIPT_NAME'] )
-);
 require_once __DIR__ . '/../bootstrap.php';
+ipcheckSessionSetup();
 $twig = ipcheckTwig();
 $currentver = ipcheckVersion();
 

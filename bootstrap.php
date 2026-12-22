@@ -53,6 +53,14 @@ function ipcheckMetaDb(): mysqli {
 	);
 }
 
+// The session holds the OAuth token, so keep its cookie away from scripts and plain HTTP.
+function ipcheckSessionSetup(): void {
+	session_name( 'IPCheck' );
+	session_set_cookie_params( [
+		'lifetime' => 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax',
+	] );
+}
+
 function ipcheckTwig(): \Twig\Environment {
 	$twig = new \Twig\Environment( new \Twig\Loader\FilesystemLoader( __DIR__ . '/views' ) );
 	$twig->addFilter( new \Twig\TwigFilter( 'ago', 'ipcheckAgo' ) );

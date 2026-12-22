@@ -31,12 +31,7 @@ $ipqualityscorekey = ipcheckEnv( 'IPQS_KEY' );
 $purl = ipcheckEnv( 'PORTSCAN_URL' );
 $auth = urlencode( ipcheckEnv( 'PORTSCAN_AUTH' ) );
 
-session_name( 'IPCheck' );
-$params = session_get_cookie_params();
-session_set_cookie_params(
-	$params['lifetime'],
-	dirname( $_SERVER['SCRIPT_NAME'] )
-);
+ipcheckSessionSetup();
 $dbname = ipcheckEnv( 'TOOL_TOOLSDB_USER' ) . $intdbname;
 $mysqli = ipcheckToolsDb();
 if( $mysqli->connect_errno ) {
@@ -50,7 +45,8 @@ mysqli_select_db( $mysqli, $dbname );
 /**
  * Fetch a URL and decode JSON. Returns an array, or null on any failure.
  */
-function fetchJson( $url, $context = null ) {
+function fetchJson( $url, $headers = '' ) {
+	$context = stream_context_create( array( 'http' => array( 'timeout' => 8, 'header' => $headers ) ) );
 	$raw = @file_get_contents( $url, false, $context );
 	if( $raw === false ) { return null; }
 	$data = json_decode( $raw, TRUE );
@@ -200,8 +196,7 @@ function getGlobalEdits( $user ) {
 	$userSanitized = urlencode( $user );
 	$api = "https://en.wikipedia.org/w/api.php?action=query&format=json&meta=globaluserinfo&guiuser=$userSanitized&guiprop=editcount";
 	// Wikimedia APIs expect a User-Agent
-	$context = stream_context_create( array( 'http' => array( 'header' => "User-Agent: IPCheck/1.0 (Toolforge tool ipcheck)\r\n" ) ) );
-	$apiResult = fetchJson( $api, $context );
+	$apiResult = fetchJson( $api, "User-Agent: IPCheck/1.0 (Toolforge tool ipcheck)\r\n" );
 	$info = $apiResult['query']['globaluserinfo'] ?? null;
 	if( !is_array( $info ) ) { return( $res ); }
 	$res['edits'] = (int)( $info['editcount'] ?? 0 );
@@ -267,6 +262,12 @@ if( ( $_GET['logout'] ?? '' ) === "true" ) {
 	exit;
 }
 
+function ipcheckApiError( $status, $message ) {
+	http_response_code( $status );
+	header( 'Content-Type: application/json; charset=utf-8' );
+	exit( json_encode( [ 'error' => $message ] ) );
+}
+
 $apimode = $_GET['api'] ?? '';
 if( $apimode !== "true" ) {
 	if( isset( $_GET['ip'] ) ) {
@@ -277,7 +278,7 @@ if( $apimode !== "true" ) {
 	$key = mysqli_real_escape_string( $mysqli, (string)( $_GET['key'] ?? '' ) );
 	$apiq = "select api_user from api where api_key = '$key';";
 	$apires = mysqli_query( $mysqli, $apiq );
-	if( !$apires || mysqli_num_rows( $apires ) == 0 ) { die( "Invalid API Key" ); }
+	if( !$apires || mysqli_num_rows( $apires ) == 0 ) { ipcheckApiError( 403, 'Invalid API Key' ); }
 	$row = mysqli_fetch_assoc( $apires );
 	$username = $row['api_user'];
 	$editcount = 999;
@@ -467,7 +468,7 @@ function ipcheckWmDuration( $start, $end ) {
 		$n = $diff->$key;
 		if( $n ) { $parts[] = "$n $unit" . ( $n === 1 ? '' : 's' ); }
 	}
-	return implode( ', ', $parts );
+	return implode( ', ', array_slice( $parts, 0, 2 ) );
 }
 
 // Validate the target as an IP or a covering CIDR. Compare the packed bytes
@@ -1144,12 +1145,20 @@ if( isset( $theip ) ) { $ip = $theip; } else { $ip = $_GET['ip'] ?? ''; }
 
 $ip = trim( (string)$ip );
 
-if ( $ip == '' || @inet_pton( $ip ) === FALSE ) {
+$ipError = '';
+if( $ip !== '' && @inet_pton( $ip ) === FALSE ) {
+	$ipError = 'This is not a valid IP address. Ranges are not supported.';
+} elseif( $ip !== '' && filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE ) === FALSE ) {
+	$ipError = 'This is a private or reserved IP address.';
+}
+if ( $ip === '' || $ipError !== '' ) {
+	if( $apimode === 'true' ) { ipcheckApiError( 400, $ipError ?: 'No IP address given.' ); }
     echo $twig->render( 'base.html.twig', [
 		'username' => $username,
 		'editcount' => $editcount,
 		'registration' => $registration,
-        'ip' => '',
+        'ip' => $ip,
+		'iperror' => $ipError,
 		'apikey' => $apikey,
 		'currentver' => $currentver,
         'portscan' => isset( $_GET['portscan'] ),
@@ -1168,7 +1177,7 @@ if( !$res_id_result || mysqli_num_rows( $res_id_result ) < 1 ) {
 	$res_id_result = mysqli_query( $mysqli, $res_id_query );
 }
 
-$res_id_array = mysqli_fetch_assoc( $res_id_result );
+$res_id_array = $res_id_result ? mysqli_fetch_assoc( $res_id_result ) : null;
 $res_id = $res_id_array['res_id'] ?? 0;
 
 $refresh = isset( $_GET['refresh'] );
