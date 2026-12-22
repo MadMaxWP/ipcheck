@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Proxy API Checker</title>
+    <link rel="stylesheet" type="text/css" media="screen" href="https://tools-static.wmflabs.org/cdnjs/ajax/libs/twitter-bootstrap/3.3.7/css/bootstrap.min.css">
+    <link rel="stylesheet" href="//tools-static.wmflabs.org/cdnjs/ajax/libs/twitter-bootstrap/3.2.0/css/bootstrap-theme.min.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+.alert {
+  padding: 20px;
+  background-color: #f44336;
+  color: white;
+}
+
+.closebtn {
+  margin-left: 15px;
+  color: white;
+  font-weight: bold;
+  float: right;
+  font-size: 22px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: 0.3s;
+}
+
+.closebtn:hover {
+  color: black;
+}
+</style>
+<style>html.ipcheck-notice-dismissed #ipcheck-notice{display:none!important}</style>
+<script>
+(function () {
+    const key = `ipcheck-notice-dismissed`;
+    function restoreDismissal() {
+        try {
+            if (localStorage.getItem(key) === `1`) {
+                document.documentElement.classList.add(key);
+            }
+        } catch (error) {}
+    }
+    restoreDismissal();
+    window.addEventListener(`pageshow`, function (event) {
+        if (event.persisted) restoreDismissal();
+    });
+    window.addEventListener(`storage`, function (event) {
+        if (event.key === key && event.newValue === `1`) document.documentElement.classList.add(key);
+    });
+})();
+</script>
+</head>
+<body>
+	<div class="alert" id="ipcheck-notice">
+  <span class="closebtn" onclick="localStorage.setItem('ipcheck-notice-dismissed', '1'); this.parentElement.style.display='none';">&times;</span> 
+  <strong>Notice!</strong> IPCheck is currently not being actively maintained. The codebase has been frozen, and all outstanding issues on GitHub have been closed. See: <a href='https://en.wikipedia.org/w/index.php?title=User_talk:SQL&oldid=954401394#The_future_of_IPCheck'>here</a> for more details.
+</div>
+
+    <main class="container">
+        <header class="col-sm-12">
+            <h1>
+                <strong><a target="_blank" href="index.php"><span style="color: black;">Proxy API Checker</span></a></strong>
+            </h1>
+            <hr>
+        </header>
+        <section class="col-sm-9">
+			{% if username is defined %}
+            <form action="index.php" method="get">
+                <div class="form-group">
+                    <label for="ip_input">IP address</label>
+                    <input type="text" class="form-control" id="ip_input" name="ip" placeholder="127.0.0.1" value="{{ ip }}" required>
+                </div>
+                <button type="submit" class="btn btn-default">Submit</button>
+            </form>
+			{% endif %}
+			{% if stats is defined %}
+				<div class="panel panel-default">
+					<div class="panel-heading"><h3 class="panel-title"><strong>Usage</strong></h3></div>
+					<table class="table">
+						<tbody>
+							<tr><th scope="row">Queries this month</th><td class="text-right">{{ thismonth_num|number_format }}</td></tr>
+							<tr><th scope="row">Queries last month</th><td class="text-right">{{ lastmonth_num|number_format }}</td></tr>
+							<tr><th scope="row">All-time queries</th><td class="text-right">{{ alltime_num|number_format }}</td></tr>
+							<tr><th scope="row">Distinct users</th><td class="text-right">{{ distinctusers|number_format }}</td></tr>
+						</tbody>
+					</table>
+				</div>
+				{% for title, rows in {'Top 25 users this month': thismonth, 'Top 25 users all time': alltime} %}
+				<div class="panel panel-default">
+					<div class="panel-heading"><h3 class="panel-title"><strong>{{ title }}</strong></h3></div>
+					<table class="table">
+						<thead><tr><th>#</th><th>User</th><th class="text-right">Queries</th></tr></thead>
+						<tbody>
+						{% for item in rows %}
+							<tr><td>{{ loop.index }}</td><td>{{ item.user }}</td><td class="text-right">{{ item.count|number_format }}</td></tr>
+						{% else %}
+							<tr><td colspan="3" class="text-muted">No queries yet</td></tr>
+						{% endfor %}
+						</tbody>
+					</table>
+				</div>
+				{% endfor %}
+			{% endif %}
+			{% if splash is defined %}
+			<h2>Log in</h2>
+			<form action='oauth.php?action=authorize'>
+				<input type="submit"><br /><br />
+			</form>
+			{% endif %}
+            {% block results %}
+            {% endblock %}
+        </section>
+        <aside class="col-sm-3">
+            <div class="panel panel-default">
+                <div class="panel-heading">
+                    <h3 class="panel-title">API sources</h3>
+                </div>
+                <div class="list-group">
+                    <a target="_blank" class="list-group-item" href="https://www.ipqualityscore.com">IPQualityScore</a>
+                    <a target="_blank" class="list-group-item" href="https://proxycheck.io">proxycheck.io</a>
+                    <a target="_blank" class="list-group-item" href="https://iphub.info">IPHub</a>
+                    <a target="_blank" class="list-group-item" href="https://getipintel.net">GetIPIntel</a>
+                    <a target="_blank" class="list-group-item" href="https://www.iphunter.info">IPHunter</a>
+                    <!-- Nofraud is down. Will uncomment if/when they return. <a target="_blank" class="list-group-item" href="https://nofraud.co">NoFraud</a> -->
+                    <a target="_blank" class="list-group-item" href="https://vpnapi.io/">VPNAPI.io</a>
+					<a target="_blank" class="list-group-item" href="https://ipstack.com">ipstack</a>
+					<a target="_blank" class="list-group-item" href="https://www.stopforumspam.com">StopForumSpam</a>
+					
+					<a target="_blank" class="list-group-item" href="https://metrics.torproject.org/onionoo.html">Onionoo / TOR Metrics</a>
+				</div>
+            </div>
+            <div class="panel panel-default">
+                <div class="panel-heading">
+                    <h3 class="panel-title">DNSBL sources</h3>
+                </div>
+                <div class="list-group">
+                    
+                    <a target="_blank" class="list-group-item" href="https://www.spamhaus.org/zen">Spamhaus ZEN</a>
+					<a target="_blank" class="list-group-item" href="https://www.spamcop.net">SpamCop</a>
+					<a target="_blank" class="list-group-item" href="https://dshield.org/">Dshield / Internet Storm Center</a>
+                </div>
+            </div>
+        </aside>
+        <footer class="col-sm-12 text-center" style="padding-bottom: 15px">
+            <hr>
+			<small class="text-muted">
+                NOTE: No port scanning is done from Toolforge.
+            </small>
+			{% if username is defined %}
+			<div style="margin-top: 10px">
+                Logged in as: {{ username }} - <a href="index.php?logout=true">Logout</a><br />
+				<details>
+				<summary>API Key</summary>
+				<p>{{apikey}}</p>
+				</details>
+			</div>
+			{% endif %}
+            <div style="margin-top: 10px">
+                Brought to you by
+                <a target="_blank" href="https://en.wikipedia.org/wiki/User:SQL">SQL</a>,
+                <a target="_blank" href="https://en.wikipedia.org/wiki/User:MusikAnimal">MusikAnimal</a>
+                and
+                <a target="_blank" href="https://meta.wikimedia.org/wiki/User:Max">Max</a>
+            </div>
+            <div>
+                <a target="_blank" href="https://github.com/MadMaxWP/ipcheck">View source</a>
+                &middot;
+				<a target="_blank" href="stats.php">Stats</a>
+                &middot;
+				{% if currentver %}Current version: <a target="_blank" href="https://github.com/MadMaxWP/ipcheck/commit/{{ currentver }}">{{ currentver }}</a>
+				&middot;{% endif %}
+
+                <a target="_blank" href="https://aivanalysis.toolforge.org/queries/">More tools from SQL</a>
+            </div>
+        </footer>
+    </main>
+
+    <script>
+    if (localStorage.getItem('ipcheck-notice-dismissed') === '1') {
+        document.getElementById('ipcheck-notice').style.display = 'none';
+    }
+    </script>
+</body>
+</html>
