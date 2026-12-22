@@ -1,7 +1,12 @@
 <?php
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../checkhost/checkhost.php';
-$range = $_GET['range'];
+$range = $_GET['range'] ?? '';
+if( !is_string( $range ) || !preg_match( '#^([0-9a-f.:]+)/(\d{1,3})$#iD', $range, $m ) || @inet_pton( $m[1] ) === false
+	|| $m[2] > ( strpos( $range, ':' ) === false ? 32 : 128 ) ) {
+	http_response_code( 400 );
+	die( 'Invalid range' );
+}
 //$r = explode( "/", $_GET['range']
 $split = splitrange( $range );
 function makelinks( $range, $service, $hits ) {
