@@ -6,55 +6,8 @@
     <link rel="stylesheet" href="//tools-static.wmflabs.org/cdnjs/ajax/libs/twitter-bootstrap/3.2.0/css/bootstrap-theme.min.css">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-.alert {
-  padding: 20px;
-  background-color: #f44336;
-  color: white;
-}
-
-.closebtn {
-  margin-left: 15px;
-  color: white;
-  font-weight: bold;
-  float: right;
-  font-size: 22px;
-  line-height: 20px;
-  cursor: pointer;
-  transition: 0.3s;
-}
-
-.closebtn:hover {
-  color: black;
-}
-</style>
-<style>html.ipcheck-notice-dismissed #ipcheck-notice{display:none!important}</style>
-<script>
-(function () {
-    const key = `ipcheck-notice-dismissed`;
-    function restoreDismissal() {
-        try {
-            if (localStorage.getItem(key) === `1`) {
-                document.documentElement.classList.add(key);
-            }
-        } catch (error) {}
-    }
-    restoreDismissal();
-    window.addEventListener(`pageshow`, function (event) {
-        if (event.persisted) restoreDismissal();
-    });
-    window.addEventListener(`storage`, function (event) {
-        if (event.key === key && event.newValue === `1`) document.documentElement.classList.add(key);
-    });
-})();
-</script>
 </head>
 <body>
-	<div class="alert" id="ipcheck-notice">
-  <span class="closebtn" onclick="localStorage.setItem('ipcheck-notice-dismissed', '1'); this.parentElement.style.display='none';">&times;</span> 
-  <strong>Notice!</strong> IPCheck is currently not being actively maintained. The codebase has been frozen, and all outstanding issues on GitHub have been closed. See: <a href='https://en.wikipedia.org/w/index.php?title=User_talk:SQL&oldid=954401394#The_future_of_IPCheck'>here</a> for more details.
-</div>
-
     <main class="container">
         <header class="col-sm-12">
             <h1>
@@ -175,10 +128,5 @@
         </footer>
     </main>
 
-    <script>
-    if (localStorage.getItem('ipcheck-notice-dismissed') === '1') {
-        document.getElementById('ipcheck-notice').style.display = 'none';
-    }
-    </script>
 </body>
 </html>
