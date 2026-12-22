@@ -208,7 +208,6 @@ footer.col-sm-12{padding-bottom:15px}
         <div>
             <a target="_blank" rel="noopener noreferrer" href="https://github.com/MadMaxWP/ipcheck">View source</a>
             · <a target="_blank" rel="noopener noreferrer" href="stats.php">Stats</a>
-            · <a target="_blank" rel="noopener noreferrer" href="https://aivanalysis.toolforge.org/queries/">More tools from SQL</a>
         </div>
     </footer>
 </main>
