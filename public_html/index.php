@@ -42,6 +42,45 @@ if( $mysqli->connect_errno ) {
 mysqli_query ( $mysqli, "CREATE DATABASE IF NOT EXISTS $dbname;" );
 mysqli_select_db( $mysqli, $dbname );
 
+// Run provider lookups at the same time. Each task is a fiber that pauses in
+// ipcheckExec() while its request is running, so the lookup code stays sequential.
+function ipcheckExec( $ch ) {
+	return Fiber::getCurrent() ? Fiber::suspend( $ch ) : curl_exec( $ch );
+}
+
+function ipcheckParallel( array $tasks ): void {
+	$multi = curl_multi_init();
+	$waiting = new SplObjectStorage();
+	$next = function( Fiber $fiber, $ch ) use ( $multi, $waiting ) {
+		if( $fiber->isTerminated() ) { return; }
+		curl_multi_add_handle( $multi, $ch );
+		$waiting[$ch] = $fiber;
+	};
+	foreach( $tasks as $task ) {
+		$fiber = new Fiber( $task );
+		$next( $fiber, $fiber->start() );
+	}
+	while( count( $waiting ) ) {
+		$status = curl_multi_exec( $multi, $running );
+		$done = [];
+		while( $info = curl_multi_info_read( $multi ) ) {
+			$done[] = [ $info['handle'], $info['result'] === CURLE_OK ];
+		}
+		if( $status !== CURLM_OK ) {
+			$done = [];
+			foreach( $waiting as $ch ) { $done[] = [ $ch, false ]; }
+		}
+		foreach( $done as [ $ch, $ok ] ) {
+			$fiber = $waiting[$ch];
+			unset( $waiting[$ch] );
+			$body = $ok ? (string)curl_multi_getcontent( $ch ) : false;
+			curl_multi_remove_handle( $multi, $ch );
+			$next( $fiber, $fiber->resume( $body ) );
+		}
+		if( !$done && curl_multi_select( $multi, 1 ) === -1 ) { usleep( 10000 ); }
+	}
+}
+
 /**
  * Fetch a URL and decode JSON. Returns an array, or null on any failure.
  */
@@ -96,7 +135,7 @@ function ipcheckProviderLookup( $provider, $ip, $key, $count = true ) {
 		] ) ) {
 			return [ 'error' => 'Could not initialize provider request.' ];
 		}
-		$raw = curl_exec( $ch );
+		$raw = ipcheckExec( $ch );
 		$http = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
 		$errno = curl_errno( $ch );
 		unset( $ch );
@@ -533,7 +572,7 @@ function ipcheckWmRequest( $url, $timeoutMs ) {
 			CURLOPT_HTTPHEADER=>[ 'Accept: application/json' ],
 			CURLOPT_USERAGENT=>'IPCheck/4.1 (https://toolsadmin.wikimedia.org/tools/id/ipcheck) PHP-cURL',
 		] ) ) { return [ 'error'=>'Could not start the Wikimedia lookup.' ]; }
-		$raw = curl_exec( $ch );
+		$raw = ipcheckExec( $ch );
 		$http = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
 		$errno = curl_errno( $ch );
 		if( $raw === false || $errno ) {
@@ -735,7 +774,7 @@ function ipcheckPCFetch( $ip, $key ) {
 			CURLOPT_HTTPHEADER=>[ 'Accept: application/json' ],
 			CURLOPT_USERAGENT=>'IPCheck/1.0 (https://toolsadmin.wikimedia.org/tools/id/ipcheck)',
 		] ) ) { return [ 'error'=>'Could not initialize Proxycheck request.' ]; }
-		$raw = curl_exec( $ch );
+		$raw = ipcheckExec( $ch );
 		$http = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
 		$errno = curl_errno( $ch );
 		unset( $ch );
@@ -800,7 +839,7 @@ function ipcheckSourceJson( $source, $ip, $key = '' ) {
 		] ) ) {
 			return [ 'error' => 'Unable to start provider request.' ];
 		}
-		$raw = curl_exec( $ch );
+		$raw = ipcheckExec( $ch );
 		$http = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
 		$errno = curl_errno( $ch );
 		unset( $ch );
@@ -963,7 +1002,7 @@ function ipcheckV4Request( $url, $headers = [] ) {
 			CURLOPT_HTTPHEADER=>array_merge( [ 'Accept: application/json' ], $headers ),
 			CURLOPT_USERAGENT=>'IPCheck/4 (https://toolsadmin.wikimedia.org/tools/id/ipcheck)',
 		] ) ) { return [ 'error'=>'Could not initialize lookup.' ]; }
-		$raw = curl_exec( $ch );
+		$raw = ipcheckExec( $ch );
 		$http = (int)curl_getinfo( $ch, CURLINFO_HTTP_CODE );
 		$errno = curl_errno( $ch );
 		if( $raw === false || $errno ) { return [ 'error'=>"Connection failed (cURL $errno)." ]; }
@@ -1263,140 +1302,192 @@ foreach( [ 'ripestat', 'getIPIntel', 'ipQualityScore', 'ipHub', 'vpnapi', 'ipHun
 	$expiryTimes[] = $saved['expires'];
 }
 
+// Lookups over HTTP run together. DNS lookups block, so they come afterwards.
+$tasks = [];
+
 // RIPEstat setup
 if( isset( $need['ripestat'] ) ) {
-	if( reportHit( 'ripestat' ) ) {
-		$out['ripestat']['error'] = 'IPCheck local query limit reached.';
-	} else {
-		$out['ripestat'] += ipcheckRipe( $ip );
-	}
+	$tasks[] = function() use ( &$out, $ip ) {
+		if( reportHit( 'ripestat' ) ) {
+			$out['ripestat']['error'] = 'IPCheck local query limit reached.';
+		} else {
+			$out['ripestat'] += ipcheckRipe( $ip );
+		}
+	};
 }
 
 // GetIPIntel.net setup
 if( isset( $need['getIPIntel'] ) ) {
-	if( reportHit( 'getipintel' ) ) {
-		$out['getIPIntel']['error'] = 'IPCheck local query limit reached.';
-	} else {
-		$out['getIPIntel'] += ipcheckIntel( $ip, $email ?? '' );
-		if( isset( $out['getIPIntel']['result']['chance'] ) ) {
-			updateRes( $mysqli, 'res_getipintel', $out['getIPIntel']['result']['chance'] );
+	$tasks[] = function() use ( &$out, $ip, $mysqli, $email ) {
+		if( reportHit( 'getipintel' ) ) {
+			$out['getIPIntel']['error'] = 'IPCheck local query limit reached.';
+		} else {
+			$out['getIPIntel'] += ipcheckIntel( $ip, $email ?? '' );
+			if( isset( $out['getIPIntel']['result']['chance'] ) ) {
+				updateRes( $mysqli, 'res_getipintel', $out['getIPIntel']['result']['chance'] );
+			}
 		}
-	}
+	};
 }
 
 // IPQualityScore setup
 if( isset( $need['ipQualityScore'] ) ) {
-	if( reportHit( "ipqs" ) === TRUE ) { $out['ipQualityScore']['error'] = "API Queries exceeded. Try back later."; } else {
-		$ipqualityscore = fetchJson( "https://www.ipqualityscore.com/api/json/ip/$ipqualityscorekey/$ip" );
-		if( !is_array( $ipqualityscore ) || empty( $ipqualityscore['success'] ) || $ipqualityscore['success'] === "false" ) {
-			$out['ipQualityScore']['error'] = $ipqualityscore['message'] ?? 'No response from service.';
-		} else {
-			$out['ipQualityScore']['result'] = [
-				'proxy' => (bool)( $ipqualityscore['proxy'] ?? false ),
-				'isp' => $ipqualityscore['ISP'] ?? '',
-				'organization' => $ipqualityscore['organization'] ?? '',
-				'vpn' => (bool)( $ipqualityscore['vpn'] ?? false ),
-				'mobile' => (bool)( $ipqualityscore['mobile'] ?? false ),
-				'tor' => (bool)( $ipqualityscore['tor'] ?? false ),
-				'recent_abuse' => (bool)( $ipqualityscore['recent_abuse'] ?? false ),
-				'bot_status' => (bool)( $ipqualityscore['bot_status'] ?? false ),
-				'fraud_score' => $ipqualityscore['fraud_score'] ?? 0
-			];
-			updateRes( $mysqli, "res_ipqs_isp", $ipqualityscore['ISP'] ?? '' );
-			updateRes( $mysqli, "res_ipqs_proxy", (int)( $ipqualityscore['proxy'] ?? 0 ) );
-			updateRes( $mysqli, "res_ipqs_vpn", (int)( $ipqualityscore['vpn'] ?? 0 ) );
-			updateRes( $mysqli, "res_ipqs_mobile", (int)( $ipqualityscore['mobile'] ?? 0 ) );
-			updateRes( $mysqli, "res_ipqs_recent_abuse", (int)( $ipqualityscore['recent_abuse'] ?? 0 ) );
-			updateRes( $mysqli, "res_ipqs_tor", (int)( $ipqualityscore['tor'] ?? 0 ) );
-			updateRes( $mysqli, "res_ipqs_bot", (int)( $ipqualityscore['bot_status'] ?? 0 ) );
-			updateRes( $mysqli, "res_ipqs_fraudscore", (int)( $ipqualityscore['fraud_score'] ?? 0 ) );
-			updateRes( $mysqli, "res_ipqs_org", $ipqualityscore['organization'] ?? '' );
+	$tasks[] = function() use ( &$out, $ip, $mysqli, $ipqualityscorekey ) {
+		if( reportHit( "ipqs" ) === TRUE ) { $out['ipQualityScore']['error'] = "API Queries exceeded. Try back later."; } else {
+			$response = ipcheckV4Request( 'https://www.ipqualityscore.com/api/json/ip/' . rawurlencode( $ipqualityscorekey ) . "/$ip" );
+			$ipqualityscore = $response['data'] ?? [];
+			if( empty( $ipqualityscore['success'] ) || $ipqualityscore['success'] === "false" ) {
+				$out['ipQualityScore']['error'] = $response['error'] ?? $ipqualityscore['message'] ?? 'No response from service.';
+			} else {
+				$out['ipQualityScore']['result'] = [
+					'proxy' => (bool)( $ipqualityscore['proxy'] ?? false ),
+					'isp' => $ipqualityscore['ISP'] ?? '',
+					'organization' => $ipqualityscore['organization'] ?? '',
+					'vpn' => (bool)( $ipqualityscore['vpn'] ?? false ),
+					'mobile' => (bool)( $ipqualityscore['mobile'] ?? false ),
+					'tor' => (bool)( $ipqualityscore['tor'] ?? false ),
+					'recent_abuse' => (bool)( $ipqualityscore['recent_abuse'] ?? false ),
+					'bot_status' => (bool)( $ipqualityscore['bot_status'] ?? false ),
+					'fraud_score' => $ipqualityscore['fraud_score'] ?? 0
+				];
+				updateRes( $mysqli, "res_ipqs_isp", $ipqualityscore['ISP'] ?? '' );
+				updateRes( $mysqli, "res_ipqs_proxy", (int)( $ipqualityscore['proxy'] ?? 0 ) );
+				updateRes( $mysqli, "res_ipqs_vpn", (int)( $ipqualityscore['vpn'] ?? 0 ) );
+				updateRes( $mysqli, "res_ipqs_mobile", (int)( $ipqualityscore['mobile'] ?? 0 ) );
+				updateRes( $mysqli, "res_ipqs_recent_abuse", (int)( $ipqualityscore['recent_abuse'] ?? 0 ) );
+				updateRes( $mysqli, "res_ipqs_tor", (int)( $ipqualityscore['tor'] ?? 0 ) );
+				updateRes( $mysqli, "res_ipqs_bot", (int)( $ipqualityscore['bot_status'] ?? 0 ) );
+				updateRes( $mysqli, "res_ipqs_fraudscore", (int)( $ipqualityscore['fraud_score'] ?? 0 ) );
+				updateRes( $mysqli, "res_ipqs_org", $ipqualityscore['organization'] ?? '' );
+			}
 		}
-	}
+	};
 }
 
 // IPHub.info setup
 if( isset( $need['ipHub'] ) ) {
-	if( reportHit( 'iphub' ) ) {
-		$out['ipHub']['error'] = 'IPCheck local query limit reached.';
-	} else {
-		$out['ipHub'] += ipcheckHub( $ip, $iphubkey ?? '' );
-		if( isset( $out['ipHub']['result']['block'] ) ) {
-			updateRes( $mysqli, 'res_iphub_res', $out['ipHub']['result']['block'] );
+	$tasks[] = function() use ( &$out, $ip, $mysqli, $iphubkey ) {
+		if( reportHit( 'iphub' ) ) {
+			$out['ipHub']['error'] = 'IPCheck local query limit reached.';
+		} else {
+			$out['ipHub'] += ipcheckHub( $ip, $iphubkey ?? '' );
+			if( isset( $out['ipHub']['result']['block'] ) ) {
+				updateRes( $mysqli, 'res_iphub_res', $out['ipHub']['result']['block'] );
+			}
 		}
-	}
+	};
 }
 
 // stopforumspam setup
 if( isset( $need['stopforumspam'] ) ) {
-	if( reportHit( 'stopforumspam' ) ) {
-		$out['stopforumspam']['error'] = 'IPCheck local query limit reached.';
-	} else {
-		$out['stopforumspam'] += ipcheckSourceJson( 'stopforumspam', $ip );
-		$sfsResult = $out['stopforumspam']['result'] ?? null;
-		if( isset( $sfsResult['appears'] ) ) {
-			foreach( [ 'appears'=>'listed', 'frequency'=>'freq', 'confidence'=>'confidence',
-				'lastseen'=>'lastseen', 'sfscountry'=>'country', 'delegated'=>'delegated' ] as $field => $column ) {
-				updateRes( $mysqli, 'res_stopforumspam_' . $column, $sfsResult[$field] ?? '' );
+	$tasks[] = function() use ( &$out, $ip, $mysqli ) {
+		if( reportHit( 'stopforumspam' ) ) {
+			$out['stopforumspam']['error'] = 'IPCheck local query limit reached.';
+		} else {
+			$out['stopforumspam'] += ipcheckSourceJson( 'stopforumspam', $ip );
+			$sfsResult = $out['stopforumspam']['result'] ?? null;
+			if( isset( $sfsResult['appears'] ) ) {
+				foreach( [ 'appears'=>'listed', 'frequency'=>'freq', 'confidence'=>'confidence',
+					'lastseen'=>'lastseen', 'sfscountry'=>'country', 'delegated'=>'delegated' ] as $field => $column ) {
+					updateRes( $mysqli, 'res_stopforumspam_' . $column, $sfsResult[$field] ?? '' );
+				}
 			}
 		}
-	}
+	};
 }
 
-// VPNAPI.io setup. The database column keeps its old name.
-if( isset( $need['vpnapi'] ) ) {
-	$out['vpnapi'] += ipcheckProviderLookup( 'vpnapi', $ip, getenv( 'VPNAPI_KEY' ) ?: ( $vpnapikey ?? '' ) );
-	if( isset( $out['vpnapi']['result'] ) ) {
-		updateRes( $mysqli, 'res_teoh_vpnproxy', (int)$out['vpnapi']['result']['vpnOrProxy'] );
+$tasks[] = function() use ( &$out, $ip, $mysqli, $need, $cache ) {
+	// VPNAPI.io setup. The database column keeps its old name.
+	if( isset( $need['vpnapi'] ) ) {
+		$out['vpnapi'] += ipcheckProviderLookup( 'vpnapi', $ip, getenv( 'VPNAPI_KEY' ) ?: '' );
+		if( isset( $out['vpnapi']['result'] ) ) {
+			updateRes( $mysqli, 'res_teoh_vpnproxy', (int)$out['vpnapi']['result']['vpnOrProxy'] );
+		}
 	}
-}
+
+	// ipstack.com setup
+	// Prefer the location already obtained from VPNAPI on the 100-call plan.
+	if( isset( $need['ipstack'] ) ) {
+		$pauseUntil = (int)$cache->getItem( 'pause.ipstack' )->get();
+		if( !empty( $out['vpnapi']['result']['location'] ) ) {
+			$out['ipstack']['status'] = 'skipped';
+			$out['ipstack']['result']['notice'] = 'Location supplied by VPNAPI.io. No ipstack credit used.';
+		} elseif( $pauseUntil > time() ) {
+			$out['ipstack']['error'] = 'ipstack paused after a limit response. Next attempt after ' . gmdate( 'Y-m-d H:i', $pauseUntil ) . ' UTC.';
+		} elseif( reportHit( 'ipstack' ) ) {
+			$out['ipstack']['error'] = 'IPCheck local query limit reached.';
+		} else {
+			$out['ipstack'] += ipcheckSourceJson( 'ipstack', $ip, getenv( 'IPSTACK_KEY' ) ?: '' );
+		}
+	}
+};
 
 // IPHunter.info setup
 if( isset( $need['ipHunter'] ) ) {
-	$out['ipHunter'] += ipcheckProviderLookup( 'iphunter', $ip, getenv( 'IPHUNTER_KEY' ) ?: ( $iphunterkey ?? '' ) );
-	if( isset( $out['ipHunter']['result']['block'] ) ) {
-		updateRes( $mysqli, 'res_iphunter', $out['ipHunter']['result']['block'] );
-	}
-}
-
-// Nofraud.co setup
-/* Nofraud is unfortunately down. Will uncomment if/when they return.
-if( reportHit( "nofraud" ) === TRUE ) { $out['nofraud']['error'] = "API Queries exceeded. Try back later."; } else {
-	if( strpos( $ip, ":" ) === FALSE ) {
-		$nofraud = file_get_contents( "http://api.nofraud.co/ip.php?ip=$ip" );
-		$chance = round( $nofraud * 100, 3 );
-		$out['noFraud']['result'] = [
-			'chance' => $chance,
-		];
-	} else {
-		$out['noFraud']['error'] = "Only IPv4 is supported";
-	}
-}
-*/
-
-// ipstack.com setup
-// Prefer the location already obtained from VPNAPI on the 100-call plan.
-if( isset( $need['ipstack'] ) ) {
-	$pauseUntil = (int)$cache->getItem( 'pause.ipstack' )->get();
-	if( ( $ipstackmode ?? 'fallback' ) !== 'primary' && !empty( $out['vpnapi']['result']['location'] ) ) {
-		$out['ipstack']['status'] = 'skipped';
-		$out['ipstack']['result']['notice'] = 'Location supplied by VPNAPI.io. No ipstack credit used.';
-	} elseif( $pauseUntil > time() ) {
-		$out['ipstack']['error'] = 'ipstack paused after a limit response. Next attempt after ' . gmdate( 'Y-m-d H:i', $pauseUntil ) . ' UTC.';
-	} elseif( reportHit( 'ipstack' ) ) {
-		$out['ipstack']['error'] = 'IPCheck local query limit reached.';
-	} else {
-		$out['ipstack'] += ipcheckSourceJson( 'ipstack', $ip, getenv( 'IPSTACK_KEY' ) ?: ( $ipstackkey ?? '' ) );
-	}
+	$tasks[] = function() use ( &$out, $ip, $mysqli ) {
+		$out['ipHunter'] += ipcheckProviderLookup( 'iphunter', $ip, getenv( 'IPHUNTER_KEY' ) ?: '' );
+		if( isset( $out['ipHunter']['result']['block'] ) ) {
+			updateRes( $mysqli, 'res_iphunter', $out['ipHunter']['result']['block'] );
+		}
+	};
 }
 
 // Check every returned relay and address.
 if( isset( $need['tor'] ) ) {
-	$out['tor'] += checkTor( $ip );
-	if( isset( $out['tor']['result']['tornode'] ) ) {
-		updateRes( $mysqli, 'res_tor', (int)$out['tor']['result']['tornode'] );
-	}
+	$tasks[] = function() use ( &$out, $ip, $mysqli ) {
+		$out['tor'] += checkTor( $ip );
+		if( isset( $out['tor']['result']['tornode'] ) ) {
+			updateRes( $mysqli, 'res_tor', (int)$out['tor']['result']['tornode'] );
+		}
+	};
 }
+
+// DShield setup
+if( isset( $need['dshield'] ) ) {
+	$tasks[] = function() use ( &$out, $ip ) {
+		if( reportHit( 'dshield' ) ) {
+			$out['dshield']['error'] = 'IPCheck local query limit reached.';
+		} else {
+			$out['dshield'] += ipcheckSourceJson( 'dshield', $ip );
+		}
+	};
+}
+
+// Portscan setup
+if( isset( $need['portscan'] ) ) {
+	$tasks[] = function() use ( &$out, $ip, $purl, $auth ) {
+		if( $purl === '' ) { $out['portscan']['error'] = "Port scanner is not configured."; } elseif( reportHit( "portscan" ) === TRUE ) { $out['portscan']['error'] = "API Queries exceeded. Try back later."; } else {
+			$porturl = $purl . "$ip&auth=$auth";
+			$ch = curl_init( $porturl );
+			curl_setopt( $ch, CURLOPT_RETURNTRANSFER, true );
+			curl_setopt( $ch, CURLOPT_CONNECTTIMEOUT, 3 );
+			curl_setopt( $ch, CURLOPT_TIMEOUT, 20 );
+			$scanres = json_decode( (string)ipcheckExec( $ch ), true );
+			curl_close( $ch );
+			if( is_array( $scanres ) ) {
+				unset( $scanres['date'] );
+				$out['portscan']['result']['entries'] = $scanres;
+			} else {
+				$out['portscan']['error'] = "No response from port scanner.";
+			}
+		}
+	};
+}
+
+// These have their own cache entries.
+$refreshProxycheck = $refresh || ( $_GET['refreshproxycheck'] ?? '' ) === '1';
+$refreshBlocks = $refresh || ( $_GET['refreshblocks'] ?? '' ) === '1';
+$proxycheck = $globalBlocks = $enwikiBlocks = null;
+$tasks[] = function() use ( &$proxycheck, $ip, $mysqli, $refreshProxycheck ) {
+	$proxycheck = ipcheckPCRow( $ip, getenv( 'PROXYCHECK_KEY' ) ?: '', $mysqli, $refreshProxycheck );
+};
+$tasks[] = function() use ( &$globalBlocks, $ip, $refreshBlocks ) {
+	$globalBlocks = ipcheckWmRow( $ip, false, $refreshBlocks );
+};
+$tasks[] = function() use ( &$enwikiBlocks, $ip, $refreshBlocks ) {
+	$enwikiBlocks = ipcheckWmRow( $ip, true, $refreshBlocks );
+};
+ipcheckParallel( $tasks );
 
 // SORBS retired in 2024. No further DNS queries.
 if( isset( $need['spamhaus'] ) ) {
@@ -1417,32 +1508,6 @@ if( isset( $need['spamcop'] ) ) {
 	$out['spamcop'] += checkSpamcop( $ip );
 	if( isset( $out['spamcop']['result']['listed'] ) ) {
 		updateRes( $mysqli, 'res_spamcop', (int)$out['spamcop']['result']['listed'] );
-	}
-}
-
-// DShield setup
-if( isset( $need['dshield'] ) ) {
-	if( reportHit( 'dshield' ) ) {
-		$out['dshield']['error'] = 'IPCheck local query limit reached.';
-	} else {
-		$out['dshield'] += ipcheckSourceJson( 'dshield', $ip );
-	}
-}
-
-// Portscan setup
-if( isset( $need['portscan'] ) ) {
-	if( $purl === '' ) { $out['portscan']['error'] = "Port scanner is not configured."; } elseif( reportHit( "portscan" ) === TRUE ) { $out['portscan']['error'] = "API Queries exceeded. Try back later."; } else {
-		$porturl = $purl . "$ip&auth=$auth";
-		$ch = curl_init( $porturl );
-		curl_setopt( $ch, CURLOPT_RETURNTRANSFER, true );
-		$scanres = json_decode( (string)curl_exec( $ch ), true );
-		curl_close( $ch );
-		if( is_array( $scanres ) ) {
-			unset( $scanres['date'] );
-			$out['portscan']['result']['entries'] = $scanres;
-		} else {
-			$out['portscan']['error'] = "No response from port scanner.";
-		}
 	}
 }
 
@@ -1468,18 +1533,13 @@ if( $checkedTimes ) {
 // log_cached is 1 when at least one provider was queried.
 logit( $username, $ip, ( $apimode === "true" ? "api" : "manual" ) . $mtype, $need ? 1 : 0, $mysqli );
 
-$out['proxycheck'] = ipcheckPCRow( $ip, getenv( 'PROXYCHECK_KEY' ) ?: ( $proxycheckkey ?? '' ), $mysqli, $refresh || ( $_GET['refreshproxycheck'] ?? '' ) === '1' );
+$out['proxycheck'] = $proxycheck;
 $out['webhost'] = [ 'title'=>'ASN Webhost Detection' ];
 $out['webhost']['result'] = checkWebhost( $out['proxycheck'], $out['ripestat'] );
 $out['computeHosts'] = [ 'title'=>'Compute Hosts' ] + ipcheckCloud( $mysqli, $ip );
 $out['icloudRelay'] += ipcheckRelay( $mysqli, $ip );
 unset( $out['hola'] );
-// Run after authentication, outside the general reputation cache.
-$wmForce = $refresh || ( $_GET['refreshblocks'] ?? '' ) === '1';
-$out = [
-	'globalblocks'=>ipcheckWmRow( $ip, false, $wmForce ),
-	'enwikiBlocks'=>ipcheckWmRow( $ip, true, $wmForce ),
-] + $out;
+$out = [ 'globalblocks'=>$globalBlocks, 'enwikiBlocks'=>$enwikiBlocks ] + $out;
 $summary = ipcheckSummary( $out );
 $host = gethostbyaddr( $ip );
 if( $host === FALSE || $host == $ip ) { $hostname = $ip; } else { $hostname = "$ip - $host"; }
