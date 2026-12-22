@@ -9,7 +9,7 @@ components:
       repository: https://github.com/MadMaxWP/ipcheck
       ref: main
     run:
-      # webhostconfig.php, whitelist.php and nv.json are read from NFS.
+      # whitelist.php is read from NFS.
       mount: all
       port: 8000
       health_check_http: /healthz.php
