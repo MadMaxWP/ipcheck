@@ -52,6 +52,15 @@ if( @!isset($_GET['ipbase']) | @!isset($_GET['ipstart']) | @!isset($_GET['ipend'
 	showfooter();
 	die();
 } else {
+	foreach( array( 'ipbase' => '/^\d{1,3}\.\d{1,3}\.\d{1,3}$/D', 'ipstart' => '/^\d{1,3}$/D', 'ipend' => '/^\d{1,3}$/D' ) as $field => $pattern ) {
+		if( !is_string( $_GET[$field] ) || !preg_match( $pattern, $_GET[$field] ) ) {
+			showheader();
+			echo "<h3>Invalid range</h3>";
+			showform();
+			showfooter();
+			die();
+		}
+	}
 	$range_start = $_GET['ipstart'];
 	$range_end = $_GET['ipend'];
 	$range = $_GET['ipbase'];
@@ -86,6 +95,7 @@ for( $range_add = $range_start; $range_add <= $range_end; $range_add++ ) {
 
 showheader();
 foreach( $iprange as $ip=>$resolv ) {
+	$resolv = htmlspecialchars( (string)$resolv, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
 	if( $ip == $resolv ) {
 		$resolv = "NotResolved";
 	}
