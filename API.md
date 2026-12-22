@@ -1,0 +1,57 @@
+# API
+
+```
+https://ipcheck.toolforge.org/index.php?ip=8.8.8.8&api=true&key=APIKEYHERE
+```
+
+* `ip` - the IP address
+* `api` - set to `true`
+* `key` - your API key, found at the bottom of the page after logging in
+* `enwiki` - optional, set to `1` to include enwiki blocks
+* `refresh` - optional, set to `true` to skip the cache
+
+Example result (shortened):
+
+```json
+{
+  "globalblocks": {
+    "title": "Wikimedia global blocks",
+    "result": {
+      "blocked": false,
+      "blocks": []
+    }
+  },
+  "proxycheck": {
+    "title": "proxycheck.io",
+    "result": {
+      "detections": {
+        "proxy": false,
+        "vpn": true,
+        "tor": false,
+        "hosting": true
+      },
+      "proxy": true,
+      "riska": 66
+    }
+  },
+  "ipHub": {
+    "title": "IPHub",
+    "result": {
+      "block": 1,
+      "isp": "GOOGLE"
+    }
+  },
+  "ipHunter": {
+    "title": "IPHunter",
+    "error": "Provider rate limit reached (HTTP 429)."
+  },
+  "cache": {
+    "title": "Cache",
+    "result": {
+      "cached": "no"
+    }
+  }
+}
+```
+
+Misusing or overusing the API is grounds for a ban. We have finite resources, please don't take more than your share.
