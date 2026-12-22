@@ -1,5 +1,5 @@
 <?php
-// Loads the official AWS, Google Cloud and Azure IP ranges into ToolsDB.
+// Loads the IP ranges that cloud providers and Apple publish into ToolsDB.
 // Run daily as a scheduled job. A failed provider keeps its previous data.
 
 require __DIR__ . '/../bootstrap.php';
@@ -52,7 +52,38 @@ function azureRanges(): array {
 	throw new RuntimeException( 'AzureCloud tag not found' );
 }
 
-// Turn CIDRs into sorted [ start, end ] hex pairs per family, merging overlaps.
+function oracleRanges(): array {
+	$out = [];
+	foreach( fetchJson( 'https://docs.oracle.com/iaas/tools/public_ip_ranges.json' )['regions'] as $region ) {
+		foreach( array_merge( $region['cidrs'], $region['ipv6_cidrs'] ?? [] ) as $entry ) { $out[] = $entry['cidr']; }
+	}
+	return $out;
+}
+
+// CSV with the range in the first column and optional # comments.
+function csvRanges( string $url ): array {
+	$out = [];
+	foreach( explode( "\n", fetch( $url ) ) as $line ) {
+		$line = trim( $line );
+		if( $line !== '' && $line[0] !== '#' ) { $out[] = trim( explode( ',', $line, 2 )[0] ); }
+	}
+	return $out;
+}
+
+// The hex address right after $hex, or null at the end of the address space.
+function nextHex( string $hex ): ?string {
+	$bin = hex2bin( $hex );
+	for( $i = strlen( $bin ) - 1; $i >= 0; $i-- ) {
+		if( $bin[$i] !== "\xff" ) {
+			$bin[$i] = chr( ord( $bin[$i] ) + 1 );
+			return bin2hex( $bin );
+		}
+		$bin[$i] = "\0";
+	}
+	return null;
+}
+
+// Turn CIDRs into sorted [ start, end ] hex pairs per family, merging overlapping and adjacent ranges.
 function intervals( array $cidrs ): array {
 	$out = [ 4 => [], 6 => [] ];
 	foreach( $cidrs as $cidr ) {
@@ -73,7 +104,8 @@ function intervals( array $cidrs ): array {
 		$merged = [];
 		foreach( $list as [ $start, $end ] ) {
 			$last = count( $merged ) - 1;
-			if( $last >= 0 && strcmp( $start, $merged[$last][1] ) <= 0 ) {
+			$next = $last >= 0 ? nextHex( $merged[$last][1] ) : null;
+			if( $last >= 0 && ( $next === null || strcmp( $start, $next ) <= 0 ) ) {
 				if( strcmp( $end, $merged[$last][1] ) > 0 ) { $merged[$last][1] = $end; }
 			} else {
 				$merged[] = [ $start, $end ];
@@ -103,11 +135,22 @@ $db->query( 'CREATE TABLE IF NOT EXISTS cloud_sources (
 ) ENGINE=InnoDB' );
 
 $failed = false;
-foreach( [ 'aws' => awsRanges( ... ), 'google' => googleRanges( ... ), 'azure' => azureRanges( ... ) ] as $provider => $load ) {
+$providers = [
+	'aws' => awsRanges( ... ),
+	'google' => googleRanges( ... ),
+	'azure' => azureRanges( ... ),
+	'oracle' => oracleRanges( ... ),
+	'digitalocean' => fn() => csvRanges( 'https://digitalocean.com/geo/google.csv' ),
+	'linode' => fn() => csvRanges( 'https://geoip.linode.com/' ),
+	'vultr' => fn() => csvRanges( 'https://geofeed.constant.com/' ),
+	'icloud' => fn() => csvRanges( 'https://mask-api.icloud.com/egress-ip-ranges.csv' ),
+];
+foreach( $providers as $provider => $load ) {
 	try {
+		$cidrs = $load();
+		if( count( $cidrs ) < 50 ) { throw new RuntimeException( 'too few ranges' ); }
 		$rows = [];
-		foreach( intervals( $load() ) as $family => $list ) {
-			if( count( $list ) < 10 ) { throw new RuntimeException( "too few IPv$family ranges" ); }
+		foreach( intervals( $cidrs ) as $family => $list ) {
 			foreach( $list as [ $start, $end ] ) { $rows[] = "( '$provider', $family, x'$start', x'$end' )"; }
 		}
 		$db->begin_transaction();
