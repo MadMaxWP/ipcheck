@@ -186,6 +186,14 @@ footer.col-sm-12{padding-bottom:15px}
                 <a target="_blank" rel="noopener noreferrer" class="list-group-item" href="https://dshield.org/">Dshield / Internet Storm Center</a>
             </div>
         </div>
+        <div class="panel panel-default">
+            <div class="panel-heading"><h2 class="panel-title">Other tools</h2></div>
+            <div class="list-group">
+                <a class="list-group-item" href="iprange.php">IP Range Resolver</a>
+                <a class="list-group-item" href="expand.php">Range Expander</a>
+                <a class="list-group-item" href="ipbe-grant.php">IPBE Links</a>
+            </div>
+        </div>
     </aside>
     <footer class="col-sm-12 text-center">
         <hr>
