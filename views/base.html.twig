@@ -130,11 +130,10 @@
                 <a target="_blank" href="https://github.com/MadMaxWP/ipcheck">View source</a>
                 &middot;
 				<a target="_blank" href="stats.php">Stats</a>
+				{% if currentver %}
                 &middot;
-				{% if currentver %}Current version: <a target="_blank" href="https://github.com/MadMaxWP/ipcheck/commit/{{ currentver }}">{{ currentver }}</a>
-				&middot;{% endif %}
-
-                <a target="_blank" href="https://aivanalysis.toolforge.org/queries/">More tools from SQL</a>
+				Current version: <a target="_blank" href="https://github.com/MadMaxWP/ipcheck/commit/{{ currentver }}">{{ currentver }}</a>
+				{% endif %}
             </div>
         </footer>
     </main>
