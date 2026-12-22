@@ -1,0 +1,16 @@
+{
+    "name": "madmaxwp/ipcheck",
+    "description": "Tool to assist with identifying IP proxies",
+    "type": "project",
+    "homepage": "https://ipcheck.toolforge.org/",
+    "license": "MIT",
+    "require": {
+        "php": "~8.4.0",
+        "ext-apcu": "*",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-mysqli": "*",
+        "symfony/cache": "^7.4",
+        "twig/twig": "^3.0"
+    }
+}
