@@ -20,6 +20,11 @@ function getLimits() {
 	return( $lservice );
 }
 
+// Users who can use the tool without the edit count and account age requirements.
+function getWhitelist() {
+	return [ 'Stwalkersock' ];
+}
+
 // Hosting companies by ASN. Owners checked against RIPEstat in December 2026.
 function getWebhosts() {
 	return [
