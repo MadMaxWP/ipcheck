@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://gitlab.wikimedia.org/repos/cloud/toolforge/components-api/-/raw/main/openapi/tool-config-schema.json
+# https://wikitech.wikimedia.org/wiki/Help:Toolforge/Deploy_your_tool
+config_version: v1
+source_url: https://raw.githubusercontent.com/MadMaxWP/ipcheck/main/toolforge.yaml
+components:
+  web:
+    component_type: webservice
+    build:
+      repository: https://github.com/MadMaxWP/ipcheck
+      ref: main
+    run:
+      # webhostconfig.php, whitelist.php and nv.json are read from NFS.
+      mount: all
+      port: 8000
+      health_check_http: /healthz.php
+
+  # Refresh the AWS, Google Cloud and Azure ranges in ToolsDB.
+  update-ranges:
+    component_type: scheduled
+    build:
+      reuse_from: web
+    run:
+      command: update-ranges
+      schedule: "@daily"
+      timeout: 900
+      emails: onfailure
