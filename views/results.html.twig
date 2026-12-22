@@ -78,6 +78,20 @@
 		<a href="https://bgp.he.net/ip/{{ ip }}">bgp.he.net</a> | <a href="https://talosintelligence.com/reputation_center/lookup?search={{ ip }}">talos</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:Log&type=block&page=User:{{ ip }}">block log</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:BlockList&action=search&ip={{ ip }}">active blocks</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:GlobalBlockList&ip={{ ip }}">global blocks</a> | <a href="{{ wikiurl }}/wiki/Special:Contributions/{{ ip }}">contribs</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:AbuseLog&wpSearchUser={{ ip }}">filter log</a> | <a href="{{ wikiurl }}/wiki/Special:Block/{{ ip }}?wpExpiry=1%20year&wpHardBlock=1&wpReason=other&wpReason-other=%7B%7BColocationwebhost%7D%7D+%3C%21--+ISP_NAME_HERE+%20%20Using%20[[toollabs:ipcheck|ipcheck]]--%3E">block</a> | <a href="https://meta.wikimedia.org/wiki/Special:GlobalBlock?wpAddress={{ ip }}&wpExpiry=3+years&wpReason=[[m:NOP|Open%20proxy]]">block globally</a> )
     </div>
     <div class="panel-body">
+        {% if summary.checked %}
+            <div class="alert-{{ summary.flagged ? 'danger' : 'success' }}" style="padding: 10px 15px; margin-bottom: 15px; border-radius: 4px">
+                {% if summary.flagged %}
+                    <strong>{{ summary.flagged }} of {{ summary.checked }}</strong> sources flag this IP as VPN, proxy or Tor: {{ summary.sources|join(', ') }}
+                {% else %}
+                    <strong>None of {{ summary.checked }}</strong> sources flag this IP as VPN, proxy or Tor.
+                {% endif %}
+            </div>
+        {% endif %}
+        {% if out.icloudRelay.result.icloudrelay ?? false %}
+            <div class="alert-info" style="padding: 10px 15px; margin-bottom: 15px; border-radius: 4px">
+                This is an Apple iCloud Private Relay address, shared by many Apple users. It is not an open proxy.
+            </div>
+        {% endif %}
         <table class="table">
             <thead>
                 <tr>
@@ -124,7 +138,7 @@
                                 {% if pc.confidence is defined %}Confidence: {{ pc.confidence|e }}/100<br/>{% endif %}
                                 {% if pc.seen is defined %}Last seen: {{ pc.seen|e }}<br/>{% endif %}
                                 <small class="text-muted">Checked <span title="{{ data.checked_at|e }}">{{ data.checked_at|ago }}</span></small>
-                                <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refreshproxycheck=1{% if out.enwikiBlocks is defined %}&amp;enwiki=1{% endif %}">Refresh</a>
+                                <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refreshproxycheck=1">Refresh</a>
                                 {% if data.warning is defined %}<br/><span class="text-warning">{{ data.warning|e }}</span>{% endif %}
                             {% elseif serviceId == 'vpnapi' and data.result.vpn is defined %}
                                 {{ helper.boolValue(data.result.proxy) }} Proxy<br/>
@@ -139,6 +153,13 @@
                                     <span class="text-muted">{{ data.result.notice|e }}</span><br/>
                                 {% endif %}
                                 {## Things that don't use boolValue() (e.g. no tick or cross) go here #}
+                                {% if data.result.asns is defined %}
+                                    {% for item in data.result.asns %}ASN: {{ item.asn }}{% if item.holder %} ({{ item.holder }}){% endif %}<br/>{% endfor %}
+                                    Announced range: {{ data.result.prefix }}<br/>
+                                {% endif %}
+                                {% if data.result.icloudrelay is defined %}
+                                    {{ helper.boolValue(data.result.icloudrelay) }} Private Relay address<br/>
+                                {% endif %}
                                 {% if data.result.isp is defined %}
                                     ISP: {{ data.result.isp|e }}<br/>
                                 {% endif %}		
@@ -151,7 +172,7 @@
                                 {% endif %}		
 								{% if data.result.cached is defined %}
 									{% if data.result.cached == "yes" %}
-										Cached: {{ data.result.cached }} <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refresh=true{% if out.enwikiBlocks is defined %}&amp;enwiki=1{% endif %}">Refresh all</a><br/>
+										Cached: {{ data.result.cached }} <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refresh=true">Refresh all</a><br/>
 									{% endif %}
 									{% if data.result.cached == "no" %}
 										Cached: {{ data.result.cached }}<br/>
@@ -391,7 +412,7 @@
                 {% if wm.result.warning is defined %}<p class="text-warning">{{ wm.result.warning|e }}</p>{% endif %}
                 <div style="margin-top: 10px">
                     {% if wm.checked_at is defined %}<small class="text-muted">Checked <span title="{{ wm.checked_at|e }}">{{ wm.checked_at|ago }}</span></small>{% endif %}
-                    <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refreshblocks=1{% if out.enwikiBlocks is defined %}&amp;enwiki=1{% endif %}">Refresh</a>
+                    <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refreshblocks=1">Refresh</a>
                 </div>
             </div>
         </div>
