@@ -7,13 +7,17 @@ https://ipcheck.toolforge.org/index.php?ip=8.8.8.8&api=true&key=APIKEYHERE
 * `ip` - the IP address
 * `api` - set to `true`
 * `key` - your API key, found at the bottom of the page after logging in
-* `enwiki` - optional, set to `1` to include enwiki blocks
 * `refresh` - optional, set to `true` to skip the cache
 
 Example result (shortened):
 
 ```json
 {
+  "summary": {
+    "flagged": 1,
+    "checked": 7,
+    "sources": ["proxycheck.io"]
+  },
   "globalblocks": {
     "title": "Wikimedia global blocks",
     "result": {
