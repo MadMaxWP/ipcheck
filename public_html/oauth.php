@@ -86,13 +86,13 @@ function ipcheckLoginPage( $lookup = null, int $status = 200 ): never {
         ? ( $address === '' ? 'Log in with your Wikimedia account to use IPCheck.' : 'Log in with your Wikimedia account to check this IP address.' )
         : 'Your login expired or could not be verified. Allow cookies and try again.';
     $messageAttr = $status === 200 ? '' : ' class="alert-danger" role="alert"';
-    $scriptNonce = base64_encode( random_bytes( 18 ) );
+    $styleNonce = base64_encode( random_bytes( 18 ) );
     http_response_code( $status );
     header( 'Content-Type: text/html; charset=UTF-8' );
     header( 'Cache-Control: private, no-store' );
     header( 'Referrer-Policy: no-referrer' );
     header( 'X-Robots-Tag: noindex, nofollow' );
-    header( "Content-Security-Policy: default-src 'none'; style-src 'nonce-$scriptNonce'; script-src 'nonce-$scriptNonce'; base-uri 'none'; frame-ancestors 'none'" );
+    header( "Content-Security-Policy: default-src 'none'; style-src 'nonce-$styleNonce'; base-uri 'none'; frame-ancestors 'none'" );
     echo <<<HTML
 <!doctype html>
 <html lang="en">
@@ -100,7 +100,7 @@ function ipcheckLoginPage( $lookup = null, int $status = 200 ): never {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Proxy API Checker</title>
-<style nonce="$scriptNonce">
+<style nonce="$styleNonce">
 /* Match the Bootstrap 3 layout used by index.php without external requests. */
 *{box-sizing:border-box}
 body{margin:0;background:#fff;color:#333;font:14px/1.42857143 "Helvetica Neue",Helvetica,Arial,sans-serif}
@@ -109,10 +109,6 @@ a:hover,a:focus{color:#23527c;text-decoration:underline}
 a:focus-visible,button:focus-visible{outline:2px solid #245580;outline-offset:3px}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer}
-.alert{padding:20px;margin-bottom:20px;background:#f44336;color:#fff;border:1px solid transparent;border-radius:4px}
-.alert a,.alert a:focus,.alert a:hover{color:#fff;text-decoration:underline}
-.closebtn{float:right;background:none;border:none;padding:0 2px;line-height:20px;margin-left:15px;font-size:22px;font-weight:700}
-.closebtn:hover,.closebtn:focus{color:#111}
 .container{margin:auto;padding:0 15px}
 .col-sm-12,.col-sm-9,.col-sm-3{min-height:1px;padding:0 15px}
 h1{font-size:36px;margin:20px 0 10px;font-weight:700;line-height:1.1}
@@ -148,50 +144,11 @@ footer.col-sm-12{padding-bottom:15px}
  .container{padding:0}
  h1{font-size:30px}
  section{margin-bottom:24px}
- .alert{padding:15px}
  .btn{min-height:42px}
 }
 </style>
-<style nonce="$scriptNonce">html.ipcheck-notice-dismissed #ipcheck-notice{display:none!important}</style>
-<script nonce="$scriptNonce">
-(function () {
-    const key = `ipcheck-notice-dismissed`;
-    function restoreDismissal() {
-        try {
-            if (localStorage.getItem(key) === `1`) {
-                document.documentElement.classList.add(key);
-            }
-        } catch (error) {}
-    }
-    restoreDismissal();
-    window.addEventListener(`pageshow`, function (event) {
-        if (event.persisted) restoreDismissal();
-    });
-    window.addEventListener(`storage`, function (event) {
-        if (event.key === key && event.newValue === `1`) document.documentElement.classList.add(key);
-    });
-})();
-</script>
 </head>
 <body>
-<div class="alert" id="ipcheck-notice">
-    <button class="closebtn" type="button" aria-label="Dismiss notice" hidden>&times;</button>
-    <strong>Notice!</strong> IPCheck is currently not being actively maintained.
-    The codebase has been frozen, and all outstanding issues on GitHub have been closed.
-    <a href="https://en.wikipedia.org/w/index.php?title=User_talk:SQL&amp;oldid=954401394#The_future_of_IPCheck" target="_blank" rel="noopener noreferrer">More details</a>
-</div>
-<script nonce="$scriptNonce">
-(function () {
-    const notice = document.getElementById('ipcheck-notice');
-    const close = notice.querySelector('button');
-    const key = 'ipcheck-notice-dismissed';
-    close.hidden = false;
-    close.addEventListener('click', function () {
-        notice.hidden = true;
-        try { localStorage.setItem(key, '1'); } catch (error) {}
-    });
-})();
-</script>
 <main class="container">
     <header class="col-sm-12">
         <h1><a href="index.php">Proxy API Checker</a></h1>
