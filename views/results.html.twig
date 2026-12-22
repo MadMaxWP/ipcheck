@@ -1,0 +1,400 @@
+{% extends 'base.html.twig' %}
+{% import _self as helper %}
+
+{% macro boolValue(val) %}
+    {% if val is same as(true) %} {# data.result === true, not just truthy #}
+        <span class="text-success">
+            <strong>&check;</strong>
+        </span>
+    {% elseif val is same as(false) %}
+        <span class="text-danger">
+            <strong>&cross;</strong>
+        </span>
+    {% else %}
+        No results.
+    {% endif %}
+{% endmacro %}
+
+{% macro blockValue(val) %}
+    {% import _self as helper %}
+    {% if val == 0 %}
+        {{ helper.boolValue(false) }} Not flagged by this provider (block 0)
+    {% elseif val == 1 %}
+        {{ helper.boolValue(true) }} Non-residential IP (hosting provider, proxy, etc.)
+    {% else %}
+        Inconclusive classification (block 2). False positives are possible.
+    {% endif %}
+{% endmacro %}
+
+{# Long user names, reasons and IPv6 addresses can wrap without a new stylesheet. #}
+{% macro ipcheckBlockText(text) -%}
+    {%- for word in text|split(' ') -%}
+        {%- if not loop.first -%}{{ ' ' }}{%- endif -%}
+        {%- if word|slice(16, 1) != '' -%}
+            {%- for chunk in word|split('', 10) -%}
+                {{- chunk|e -}}{% if not loop.last %}<wbr>{% endif %}
+            {%- endfor -%}
+        {%- else -%}
+            {{- word|e -}}
+        {%- endif -%}
+    {%- endfor -%}
+{%- endmacro %}
+
+{% macro ipcheckBlockReason(reason) -%}
+    {%- import _self as fmt -%}
+    {%- for piece in reason|split('[[') -%}
+        {%- set pair = piece|split(']]', 2) -%}
+        {%- if loop.first -%}
+            {{- fmt.ipcheckBlockText(piece) -}}
+        {%- elseif pair[1] is not defined -%}
+            [[{{- fmt.ipcheckBlockText(piece) -}}
+        {%- else -%}
+            {%- set parts = pair[0]|split('|', 2) -%}
+            {%- set target = parts[0]|trim -%}
+            {%- set label = parts[1] is defined and parts[1]|trim != '' ? parts[1]|trim : target -%}
+            {%- if target|lower == 'm:special:mylanguage/nop' -%}
+                <a href="https://meta.wikimedia.org/wiki/Special:MyLanguage/NOP">{{ fmt.ipcheckBlockText(label) }}</a>
+            {%- elseif target|lower == 'm:special:mylanguage/wm:op/h' -%}
+                <a href="https://meta.wikimedia.org/wiki/Special:MyLanguage/WM:OP/H">{{ fmt.ipcheckBlockText(label) }}</a>
+            {%- else -%}
+                {{- fmt.ipcheckBlockText(label) -}}
+            {%- endif -%}
+            {{- fmt.ipcheckBlockText(pair[1]) -}}
+        {%- endif -%}
+    {%- endfor -%}
+{%- endmacro %}
+
+{% block results %}
+<hr>
+<div class="panel panel-default" style="margin-top: 20px">
+    <div class="panel-heading">
+        <h3 class="panel-title">
+            <strong>{{ hostname }}</strong>
+        </h3>
+		( <a href="https://whois-referral.toolforge.org/gateway.py?lookup=true&ip={{ ip }}">whois</a> | 
+		{%if ipbase != "" %}
+			<a href="https://ipcheck.toolforge.org/iprange.php?ipbase={{ ipbase }}&ipstart=0&ipend=255">resolve range</a> | 
+		{% endif %}
+		<a href="https://bgp.he.net/ip/{{ ip }}">bgp.he.net</a> | <a href="https://talosintelligence.com/reputation_center/lookup?search={{ ip }}">talos</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:Log&type=block&page=User:{{ ip }}">block log</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:BlockList&action=search&ip={{ ip }}">active blocks</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:GlobalBlockList&ip={{ ip }}">global blocks</a> | <a href="{{ wikiurl }}/wiki/Special:Contributions/{{ ip }}">contribs</a> | <a href="{{ wikiurl }}/w/index.php?title=Special:AbuseLog&wpSearchUser={{ ip }}">filter log</a> | <a href="{{ wikiurl }}/wiki/Special:Block/{{ ip }}?wpExpiry=1%20year&wpHardBlock=1&wpReason=other&wpReason-other=%7B%7BColocationwebhost%7D%7D+%3C%21--+ISP_NAME_HERE+%20%20Using%20[[toollabs:ipcheck|ipcheck]]--%3E">block</a> | <a href="https://meta.wikimedia.org/wiki/Special:GlobalBlock?wpAddress={{ ip }}&wpExpiry=3+years&wpReason=[[m:NOP|Open%20proxy]]">block globally</a> )
+    </div>
+    <div class="panel-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Service</th>
+                    <th>Result</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for serviceId, data in out %}
+                    {% if serviceId not in ['globalblocks', 'enwikiBlocks'] %}
+                    <tr id="result-{{ serviceId }}">
+                        <td>{{ data.title }}</td>
+                        <td>
+                            {##
+                             # TODO: This is all a bit messy... At some point we'll want to localize the application.
+                             # When we do this, the different keys in `data` can correspond to the i18n message key.
+                             # This way, we can refactor all the helper.boolValue stuff, since they're all the same,
+                             # and do something like:
+                             #     {% foreach key in ['proxy', 'vpn', 'mobile', ...] %}
+                             #         {% if data.result[key] is defined %}
+                             #             {{ msg(key) }}: {{ helper.boolValue(data.result[key]) }}
+                             #         {% endif %}
+                             #     {% endfor %}
+                             #}
+                            {# IPCheck results v2 #}
+                            {# IPCheck results v4 #}
+                            {# IPCheck Proxycheck v3 #}
+                            {% if serviceId == 'proxycheck' and data.result.detections is defined %}
+                                {% set pc = data.result %}
+                                {% if pc.network.provider is defined %}ISP: {{ pc.network.provider|e }}<br/>{% endif %}
+                                {% if pc.network.asn is defined %}ASN: {{ pc.network.asn|e }}<br/>{% endif %}
+                                {% if pc.network.organisation is defined %}Organisation: {{ pc.network.organisation|e }}<br/>{% endif %}
+                                {% if pc.network.type is defined %}Network type: {{ pc.network.type|e }}<br/>{% endif %}
+                                {% for flag, label in {'proxy':'Proxy', 'vpn':'VPN', 'tor':'Tor', 'hosting':'Hosting', 'scraper':'Scraper', 'compromised':'Compromised', 'anonymous':'Anonymous'} %}
+                                    {% if pc.detections[flag] is defined %}
+                                        {{ helper.boolValue(pc.detections[flag]) }} {{ label }}<br/>
+                                    {% endif %}
+                                {% endfor %}
+                                {% if pc.operators is not empty %}
+                                    Operator: {{ pc.operators|join(', ')|e }}<br/>
+                                {% endif %}
+                                {% if pc.services is not empty %}Operator services: {{ pc.services|join(', ')|e }}<br/>{% endif %}
+                                {% if pc.riska is defined %}Risk score: {{ pc.riska|e }}/100<br/>{% endif %}
+                                {% if pc.confidence is defined %}Confidence: {{ pc.confidence|e }}/100<br/>{% endif %}
+                                {% if pc.seen is defined %}Last seen: {{ pc.seen|e }}<br/>{% endif %}
+                                <small class="text-muted">Checked <span title="{{ data.checked_at|e }}">{{ data.checked_at|ago }}</span></small>
+                                <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refreshproxycheck=1{% if out.enwikiBlocks is defined %}&amp;enwiki=1{% endif %}">Refresh</a>
+                                {% if data.warning is defined %}<br/><span class="text-warning">{{ data.warning|e }}</span>{% endif %}
+                            {% elseif serviceId == 'vpnapi' and data.result.vpn is defined %}
+                                {{ helper.boolValue(data.result.proxy) }} Proxy<br/>
+                                {{ helper.boolValue(data.result.vpn) }} VPN<br/>
+                                {{ helper.boolValue(data.result.tor) }} Tor<br/>
+                                {{ helper.boolValue(data.result.relay) }} Relay<br/>
+                                {% if data.result.location is defined and data.result.location is not empty %}
+                                    Approximate location: {{ data.result.location|join(', ')|e }}<br/>
+                                {% endif %}
+                            {% elseif data.result is iterable and data.result is not empty %}
+                                {% if data.result.notice is defined %}
+                                    <span class="text-muted">{{ data.result.notice|e }}</span><br/>
+                                {% endif %}
+                                {## Things that don't use boolValue() (e.g. no tick or cross) go here #}
+                                {% if data.result.isp is defined %}
+                                    ISP: {{ data.result.isp|e }}<br/>
+                                {% endif %}		
+								{% if data.result.webhost is defined and data.result.notice is not defined %}
+									{% if data.result.webhost != false %}
+										Local hosting list match: {{ data.result.webhost|e }}<br/>
+										{% else %}
+										Not a known hosting ASN
+									{% endif %}
+                                {% endif %}		
+								{% if data.result.cached is defined %}
+									{% if data.result.cached == "yes" %}
+										Cached: {{ data.result.cached }} <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refresh=true{% if out.enwikiBlocks is defined %}&amp;enwiki=1{% endif %}">Refresh all</a><br/>
+									{% endif %}
+									{% if data.result.cached == "no" %}
+										Cached: {{ data.result.cached }}<br/>
+									{% endif %}
+                                {% endif %}
+								{% if data.result.city is defined %}
+                                    City: {{ data.result.city }}<br/>
+                                {% endif %}
+								{% if data.result.state is defined %}
+                                    State: {{ data.result.state }}<br/>
+                                {% endif %}															
+								{% if data.result.zip is defined %}
+                                    Zip: {{ data.result.zip }}<br/>
+                                {% endif %}								
+								{% if data.result.country is defined %}
+                                    Country: {{ data.result.country }}<br/>
+                                {% endif %}
+								{% if data.result.appears is defined %}
+									{% if data.result.appears == 1 %}
+										Listed, see <a href="https://www.stopforumspam.com/ipcheck/{{ ip }}">details</a><br />
+										{% if data.result.frequency is defined and data.result.frequency is not null and data.result.frequency is not same as('') %}Frequency: {{ data.result.frequency|e }}<br />{% endif %}
+										{% if data.result.lastseen is defined and data.result.lastseen is not null and data.result.lastseen is not same as('') %}Last Seen: {{ data.result.lastseen|e }}<br />{% endif %}
+										{% if data.result.confidence is defined and data.result.confidence is not null and data.result.confidence is not same as('') %}Confidence: {{ data.result.confidence|e }}<br />{% endif %}
+										{% if data.result.sfscountry is defined and data.result.sfscountry is not null and data.result.sfscountry is not same as('') %}Country: {{ data.result.sfscountry|e }}<br />{% endif %}
+										{% if data.result.delegated is defined and data.result.delegated is not null and data.result.delegated is not same as('') %}Delegated: {{ data.result.delegated|e }}{% endif %}
+									{% else %}
+										Not listed
+									{% endif %}
+								{% endif %}
+								{% if data.result.attacks is defined and data.result.attacks is not iterable %}
+                                    Unique targets: {{ data.result.attacks|e }}<br/>
+                                {% endif %}
+                                {% if serviceId == 'dshield' and data.result.count is defined %}
+                                    Blocked packets: {{ data.result.count|e }}<br/>
+                                {% endif %}
+								
+								{% if data.result.tfeeds is defined %}
+                                    Appears in threat feeds: {{ data.result.tfeeds|e }}<br/>
+                                {% endif %}
+
+								{% if data.result.cachedate is defined %}
+                                    Retrieved: {{ data.result.cachedate }}<br/>
+                                {% endif %}
+								
+								{% if data.result.cacheuntil is defined %}
+                                    Cached until: {{ data.result.cacheuntil }}<br/>
+                                {% endif %}
+								
+								{% if data.result.pctype is defined %}
+                                    Type: {{ data.result.pctype }}<br/>
+                                {% endif %}
+								{% if data.result.riska is defined %}
+                                    Risk Assessment: {{ data.result.riska }}<br/>
+                                {% endif %}
+								
+								{% if data.result.port is defined %}
+                                    Port: {{ data.result.port }}<br/>
+                                {% endif %}
+								
+								{% if data.result.seen is defined %}
+                                    Last Seen: {{ data.result.seen }}<br/>
+                                {% endif %}
+								
+								{% if data.result.cloud is defined %}
+                                    <b>{{ data.result.cloud }}</b><br/>
+                                {% endif %}
+								
+								{% if data.cache is defined %}
+                                    Cached: {{ data.cache }}<br/>
+                                {% endif %}
+								{% if data.result.listed is defined %}
+                                    {{ helper.boolValue( data.result.listed ) }}
+									{% if data.result.listed == TRUE %}
+										<a href="https://www.spamcop.net/w3m?action=checkblock&ip={{ ip }}">Listed</a><br />
+									{% else %}	
+										No listing returned<br />
+									{% endif %}	
+                                {% endif %}	
+                                {% if data.result.tornode is defined %}
+                                        {{ helper.boolValue(data.result.tornode) }} Tor relay address<br/>
+                                {% endif %}
+                                {% if data.result.chance is defined and data.result.chance is not null %}
+                                    {% if data.result.chance > 90 %}
+                                        {{ helper.boolValue(true) }}
+                                    {% elseif data.result.chance < 20 %}
+                                        {{ helper.boolValue(false) }}
+                                    {% endif %}
+                                    Prediction: {{ data.result.chance }}%<br/>
+                                {% endif %}
+                                {% if data.result.proxy is defined %}
+                                    {{ helper.boolValue(data.result.proxy) }} Proxy<br/>
+                                {% endif %}
+                                {% if data.result.vpn is defined %}
+                                    {{ helper.boolValue(data.result.vpn) }} VPN<br/>
+                                {% endif %}
+                                {% if data.result.mobile is defined %}
+                                    {{ helper.boolValue(data.result.mobile) }} Mobile<br/>
+                                {% endif %}
+                                {% if data.result.recent_abuse is defined %}
+                                    {{ helper.boolValue(data.result.recent_abuse) }} Recent Abuse<br/>
+                                {% endif %}
+                                {% if data.result.tor is defined %}
+                                    {{ helper.boolValue(data.result.tor) }} Tor<br/>
+                                {% endif %}
+                                {% if data.result.bot_status is defined %}
+                                    {{ helper.boolValue(data.result.bot_status) }} Bot<br/>
+                                {% endif %}
+                                {% if data.result.fraud_score is defined %}
+                                    Fraud Score: {{ data.result.fraud_score }} <br/>
+                                {% endif %}								
+                                {% if data.result.organization is defined %}
+                                    Organization: {{ data.result.organization|e }}<br/>
+                                {% endif %}								
+                                {% if data.result.hosting is defined and data.result.hosting is not null %}
+                                    {{ helper.boolValue(data.result.hosting) }} Hosting<br/>
+                                {% endif %}
+                                {% if data.result.vpnOrProxy is defined %}
+                                    {{ helper.boolValue(data.result.vpnOrProxy) }} VPN or proxy<br/>
+                                {% endif %}
+                                {% if data.result.risk is defined and data.result.risk is not null and data.result.risk != '' %}
+                                    {% if data.result.risk == 'high' %}
+                                        {{ helper.boolValue(true) }}
+                                    {% endif %}
+                                    Risk: {{ data.result.risk }}<br/>
+                                {% endif %}
+
+                                {## "Block" is sort of like a "type", so presumably there can't be both. #}
+                                {% if data.result.block is defined %}
+                                    {{ helper.blockValue(data.result.block) }}
+                                {% elseif data.result.type %}
+                                    Type: {{ data.result.type }}
+                                {% endif %}
+
+                                {## Special format for Hola (method 1) #}
+                                {% for hola in data.result.holas %}
+                                    {% if hola.port is defined %}
+                                        Port: {{ hola.port }}<br/>
+                                    {% endif %}
+                                    {% if hola.country is defined %}
+                                        Country: {{ hola.country|upper }}<br/>
+                                    {% endif %}
+                                    {% if hola.seen is defined %}
+                                        Last seen: {{ hola.seen }}<br/>
+                                    {% endif %}
+                                {% endfor %}
+
+                                {## 'entries' are just strings. #}
+                                {% if data.result.entries is defined and data.result.notice is not defined %}
+                                    {% if data.result.entries is empty %}
+                                        No results
+                                    {% else %}
+                                        {% for entry in data.result.entries %}
+                                            {% if serviceId == 'spamhaus' %}{{ entry|e }}{% else %}{{ entry|raw }}{% endif %}<br/>
+                                        {% endfor %}
+                                    {% endif %}
+                                {% endif %}
+                            {% elseif data.error is defined %}
+                                <span class="text-danger">
+                                    <strong>Error:</strong>
+                                    {{ data.error is same as(true) ? 'The service did not return a usable response.' : data.error }}
+                                </span>
+                            {% else %}
+                                {% if serviceId in ['vpnapi', 'ipstack', 'hola', 'spamhaus', 'dshield'] %}
+                                    No data saved for this source.
+                                    {% if out.cache.result.cached == 'yes' %}
+                                        <a href="index.php?ip={{ ip|url_encode }}&amp;refresh=1">Refresh lookup</a>
+                                    {% endif %}
+                                {% else %}
+                                    {{ helper.boolValue(data.result) }}
+                                {% endif %}
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endif %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{# IPCheck Wikimedia blocks compatible panel #}
+{% for wmKey in ['enwikiBlocks', 'globalblocks'] %}
+    {% if out[wmKey] is defined %}
+        {% set wm = out[wmKey] %}
+        {% set wmBlocks = wm.result.blocks|default([]) %}
+        {% set wmCount = 0 %}
+        {% for item in wmBlocks %}{% set wmCount = wmCount + 1 %}{% endfor %}
+        {% set wmClear = wm.error is not defined and wmCount == 0 and wm.result.blocked is defined and wm.result.blocked is same as(false) %}
+        <div class="panel panel-default" id="result-{{ wmKey }}" role="region" aria-labelledby="title-{{ wmKey }}">
+            <div class="panel-heading clearfix">
+                <h3 class="panel-title">
+                    <strong id="title-{{ wmKey }}">{{ wm.title|e }}</strong>
+                    {% if wmCount %}
+                        <span class="label label-danger pull-right">{% if wmCount == 1 %}Active block{% else %}{{ wmCount }} active blocks{% endif %}</span>
+                    {% elseif wmClear %}
+                        <span class="label label-success pull-right">No active blocks</span>
+                    {% else %}
+                        <span class="label label-warning pull-right">Unavailable</span>
+                    {% endif %}
+                </h3>
+            </div>
+            <div class="panel-body">
+                {% for b in wmBlocks %}
+                    {% if not loop.first %}<hr>{% endif %}
+                    <div class="row">
+                        <div class="col-sm-5">
+                            <span class="text-muted">{% if b.kind == 'range' %}Blocked range{% else %}Blocked IP{% endif %} &nbsp;#{{ b.id|e }}</span>
+                            <p class="h4"><strong><bdi dir="ltr">{{ helper.ipcheckBlockText(b.target) }}</bdi></strong></p>
+                        </div>
+                        <div class="col-sm-4">
+                            <span class="text-muted">Blocked by</span>
+                            <p class="h4"><strong><bdi>{{ helper.ipcheckBlockText(b.by is not empty ? b.by : 'Unavailable') }}</bdi></strong>{% if b.bywiki is not empty %} <small>({{ helper.ipcheckBlockText(b.bywiki) }})</small>{% endif %}</p>
+                        </div>
+                        <div class="col-sm-3">
+                            <span class="text-muted">Duration</span>
+                            <p class="h4"><strong>{{ b.duration|e }}</strong></p>
+                        </div>
+                    </div>
+                    <span class="text-muted">Reason</span>
+                    <p dir="auto">{% if b.reason is not empty %}{{ helper.ipcheckBlockReason(b.reason) }}{% else %}No reason provided{% endif %}</p>
+                    <div class="row">
+                        {% for label, stamp in {'Started': b.start_utc, 'Expires': b.end_utc} %}
+                            <div class="{% if loop.first %}col-sm-5{% else %}col-sm-7{% endif %}">
+                                <span class="text-muted">{{ label }}</span>
+                                <p>{% if stamp is not empty %}<strong>{{ stamp|slice(0, 10)|e }}</strong> &nbsp;{{ stamp|slice(11)|e }}{% else %}<strong>Never</strong>{% endif %}</p>
+                            </div>
+                        {% endfor %}
+                    </div>
+                    {% if b.flags is not empty %}
+                        <div class="text-muted">{{ b.flags|join(' · ')|e }}</div>
+                    {% endif %}
+                {% endfor %}
+                {% if wmClear %}
+                    No active block was found for this IP or a range containing it.
+                {% elseif not wmCount %}
+                    <span class="text-warning">{{ wm.error is defined ? wm.error|e : 'The block status could not be verified.' }}</span>
+                {% endif %}
+                {% if wm.result.warning is defined %}<p class="text-warning">{{ wm.result.warning|e }}</p>{% endif %}
+                <div style="margin-top: 10px">
+                    {% if wm.checked_at is defined %}<small class="text-muted">Checked <span title="{{ wm.checked_at|e }}">{{ wm.checked_at|ago }}</span></small>{% endif %}
+                    <a class="btn btn-default btn-xs" href="index.php?ip={{ ip|url_encode }}&amp;refreshblocks=1{% if out.enwikiBlocks is defined %}&amp;enwiki=1{% endif %}">Refresh</a>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+{% endfor %}
+{% endblock %}
