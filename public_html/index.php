@@ -512,9 +512,9 @@ function ipcheckWmTarget( $ip, $target ) {
 	return $bits === strlen( $net ) * 8 ? 'ip' : 'range';
 }
 
-function ipcheckWmBlock( $ip, $item, $local, $now ) {
+function ipcheckWmBlock( $ip, $item, $now ) {
 	if( !is_object( $item ) ) { return null; }
-	$target = $local ? ( $item->user ?? null ) : ( $item->target ?? $item->address ?? null );
+	$target = $item->target ?? $item->address ?? null;
 	$kind = ipcheckWmTarget( $ip, $target );
 	$id = $item->id ?? null;
 	$start = ipcheckWmDate( $item->timestamp ?? null );
@@ -536,9 +536,7 @@ function ipcheckWmBlock( $ip, $item, $local, $now ) {
 		'duration'=>ipcheckWmDuration( $start, $end ),
 		'flags'=>[],
 	];
-	$flags = $local
-		? [ 'partial'=>'Partial block', 'anononly'=>'Anonymous users only', 'nocreate'=>'Account creation disabled', 'noemail'=>'Email disabled' ]
-		: [ 'anononly'=>'Anonymous users only', 'account-creation-disabled'=>'Account creation disabled', 'block-email'=>'Email disabled' ];
+	$flags = [ 'anononly'=>'Anonymous users only', 'account-creation-disabled'=>'Account creation disabled', 'block-email'=>'Email disabled' ];
 	foreach( $flags as $property=>$label ) {
 		if( ( $item->$property ?? null ) === true ) { $block['flags'][] = $label; }
 	}
@@ -570,15 +568,11 @@ function ipcheckWmRequest( $url, $timeoutMs ) {
 	} catch( Throwable $e ) { return [ 'error'=>'Could not complete the Wikimedia lookup.' ]; }
 }
 
-function ipcheckWmFetch( $ip, $local ) {
-	$api = $local ? 'https://en.wikipedia.org/w/api.php' : 'https://meta.wikimedia.org/w/api.php';
-	$list = $local ? 'blocks' : 'globalblocks';
-	$prefix = $local ? 'bk' : 'bg';
+function ipcheckWmFetch( $ip ) {
 	$params = [
-		'action'=>'query', 'format'=>'json', 'formatversion'=>2, 'list'=>$list,
-		$prefix . 'ip'=>$ip, $prefix . 'limit'=>'max',
-		$prefix . 'prop'=>$local ? 'id|user|by|timestamp|expiry|reason|range|flags'
-			: 'id|target|by|timestamp|expiry|reason|range',
+		'action'=>'query', 'format'=>'json', 'formatversion'=>2, 'list'=>'globalblocks',
+		'bgip'=>$ip, 'bglimit'=>'max',
+		'bgprop'=>'id|target|by|timestamp|expiry|reason|range',
 	];
 	$byId = [];
 	$next = [];
@@ -588,17 +582,17 @@ function ipcheckWmFetch( $ip, $local ) {
 	for( $page = 0; $page < 3; $page++ ) {
 		$remaining = (int)( 1000 * ( $deadline - microtime( true ) ) );
 		if( $remaining < 1 ) { break; }
-		$url = $api . '?' . http_build_query( $params + $next, '', '&', PHP_QUERY_RFC3986 );
+		$url = 'https://meta.wikimedia.org/w/api.php?' . http_build_query( $params + $next, '', '&', PHP_QUERY_RFC3986 );
 		$response = ipcheckWmRequest( $url, $remaining );
 		if( isset( $response['error'] ) ) {
 			if( !$byId ) { return $response; }
 			break;
 		}
 		$body = $response['body'];
-		$items = $body->query->$list ?? null;
+		$items = $body->query->globalblocks ?? null;
 		if( !is_array( $items ) ) { break; }
 		foreach( $items as $item ) {
-			$block = ipcheckWmBlock( $ip, $item, $local, time() );
+			$block = ipcheckWmBlock( $ip, $item, time() );
 			if( $block === false ) { continue; }
 			if( $block === null ) { $warning = 'Some block details could not be verified.'; continue; }
 			$byId[$block['id']] = $block;
@@ -609,9 +603,8 @@ function ipcheckWmFetch( $ip, $local ) {
 		}
 		if( !is_object( $body->continue ) ) { break; }
 		$more = (array)$body->continue;
-		$key = $local ? 'bkcontinue' : 'bgstart';
-		if( !is_string( $more[$key] ?? null ) || !is_string( $more['continue'] ?? null ) ) { break; }
-		$cursor = [ 'continue'=>$more['continue'], $key=>$more[$key] ];
+		if( !is_string( $more['bgstart'] ?? null ) || !is_string( $more['continue'] ?? null ) ) { break; }
+		$cursor = [ 'continue'=>$more['continue'], 'bgstart'=>$more['bgstart'] ];
 		if( $cursor === $next ) { break; }
 		$next = $cursor;
 	}
@@ -633,15 +626,116 @@ function ipcheckWmFetch( $ip, $local ) {
 	return [ 'result'=>$result, 'expires_at'=>$until ];
 }
 
-function ipcheckWmRow( $ip, $local, $force ) {
-	$title = $local ? 'English Wikipedia blocks' : 'Wikimedia global blocks';
+// Wiki database names and their URLs
+function ipcheckWikiUrls(): array {
+	$item = ipcheckCache()->getItem( 'wikis' );
+	if( $item->isHit() ) { return $item->get(); }
+	$urls = [];
+	$meta = ipcheckMetaDb();
+	$res = $meta->connect_errno ? false : mysqli_query( $meta, 'select dbname, url from wiki where url is not null;' );
+	while( $res && $row = mysqli_fetch_assoc( $res ) ) { $urls[$row['dbname']] = $row['url']; }
+	if( $urls ) {
+		$item->set( $urls );
+		$item->expiresAfter( IPCHECK_TTL_GENERAL );
+		ipcheckCache()->save( $item );
+	}
+	return $urls;
+}
+
+// Shorter form of an IPv6 target such as 2A03:B0C0:0:0:0:0:0:0/32
+function ipcheckWmTidy( string $target ): string {
+	$parts = explode( '/', $target, 2 );
+	$parts[0] = inet_ntop( inet_pton( $parts[0] ) );
+	return implode( '/', $parts );
+}
+
+// Active blocks only say whether they are partial or anonymous only. The other flags are in the
+// log entry that set the block, so use the newest one if it still describes the same block.
+function ipcheckLocalFlags( $block, array $events ): array {
+	$flags = [];
+	foreach( [ 'partial'=>'Partial block', 'anononly'=>'Anonymous users only' ] as $property=>$label ) {
+		if( ( $block->$property ?? false ) === true ) { $flags[] = $label; }
+	}
+	foreach( $events as $event ) {
+		if( $event->wiki !== $block->wiki || $event->target !== $block->target ) { continue; }
+		$ends = [ $event->expiry ?? '', $block->expiry ];
+		$same = $ends[0] === $ends[1] || ( !in_array( 'infinity', $ends, true ) && abs( strtotime( $ends[0] ) - strtotime( $ends[1] ) ) <= 5 );
+		if( $event->action === 'unblock' || !$same || ( $event->anononly ?? false ) !== ( $block->anononly ?? false ) ) { break; }
+		foreach( [ 'nocreate'=>'Account creation disabled', 'noemail'=>'Email disabled', 'nousertalk'=>'Talk page access disabled' ] as $property=>$label ) {
+			if( ( $event->$property ?? false ) === true ) { $flags[] = $label; }
+		}
+		break;
+	}
+	return $flags;
+}
+
+// Local blocks and block history on every public wiki, from https://multiuserinfo.toolforge.org/
+function ipcheckLocalBlocks( $ip ) {
+	$response = ipcheckWmRequest( 'https://multiuserinfo.toolforge.org/ipinfo?' . http_build_query( [
+		'ips'=>$ip, 'detail'=>'blocks|blockhistory|globalblockhistory', 'include_historic_wide_ranges'=>'false',
+	], '', '&', PHP_QUERY_RFC3986 ), 8000 );
+	if( isset( $response['error'] ) ) { return $response; }
+	$data = $response['body']->ips->$ip ?? null;
+	if( !is_object( $data ) ) { return [ 'error'=>'Wikimedia did not return a valid block response.' ]; }
+
+	$urls = ipcheckWikiUrls();
+	$log = fn( $wiki, $type, $target ) => isset( $urls[$wiki] )
+		? $urls[$wiki] . '/w/index.php?' . http_build_query( [ 'title'=>'Special:Log', 'type'=>$type, 'page'=>"User:$target" ] ) : null;
+	$date = fn( $text ) => DateTimeImmutable::createFromFormat( '!YmdHis', (string)$text, new DateTimeZone( 'UTC' ) ) ?: null;
+	$now = time();
+	$until = $now + ( $urls ? IPCHECK_TTL_SHORT : 60 );
+	$blocks = $history = $global = [];
+	foreach( $data->localblocks ?? [] as $item ) {
+		$kind = ipcheckWmTarget( $ip, $item->target ?? null );
+		$start = $date( $item->timestamp ?? '' );
+		$end = ( $item->expiry ?? '' ) === 'infinity' ? null : $date( $item->expiry ?? '' );
+		if( !$kind || !$start || ( !$end && $item->expiry !== 'infinity' ) ) { return [ 'error'=>'Some block details could not be verified.' ]; }
+		if( $end ) {
+			if( $end->getTimestamp() <= $now ) { continue; }
+			$until = min( $until, $end->getTimestamp() );
+		}
+		$blocks[] = [
+			'wiki'=>$item->wiki, 'target'=>ipcheckWmTidy( $item->target ), 'kind'=>$kind,
+			'by'=>$item->by ?? '', 'reason'=>$item->reason ?? '',
+			'timestamp'=>$start->format( 'Y-m-d\TH:i:s\Z' ), 'expiry'=>$end ? $end->format( 'Y-m-d\TH:i:s\Z' ) : 'infinity',
+			'flags'=>ipcheckLocalFlags( $item, $data->blockhistory ?? [] ),
+			'log'=>$log( $item->wiki, 'block', $item->target ),
+		];
+	}
+	$active = array_flip( array_column( $blocks, 'wiki' ) );
+	// Events are sorted newest first within each wiki.
+	foreach( $data->blockhistory ?? [] as $event ) {
+		if( !ipcheckWmTarget( $ip, $event->target ?? null ) || !$start = $date( $event->timestamp ?? '' ) ) { continue; }
+		$history[$event->wiki] ??= [
+			'wiki'=>$event->wiki, 'active'=>isset( $active[$event->wiki] ), 'events'=>0,
+			'last_action'=>$event->action, 'last_date'=>$start->format( 'Y-m-d' ), 'targets'=>[],
+		];
+		$history[$event->wiki]['events']++;
+		$history[$event->wiki]['targets'][$event->target] = [ 'target'=>ipcheckWmTidy( $event->target ), 'log'=>$log( $event->wiki, 'block', $event->target ) ];
+	}
+	foreach( $data->globalblockhistory ?? [] as $event ) {
+		if( !ipcheckWmTarget( $ip, $event->target ?? null ) ) { continue; }
+		$global[$event->target] = [ 'target'=>ipcheckWmTidy( $event->target ), 'log'=>$log( 'metawiki', 'gblblock', $event->target ) ];
+	}
+	foreach( $history as &$entry ) { $entry['targets'] = array_values( $entry['targets'] ); }
+	unset( $entry );
+	$order = fn( $a, $b ) => [ $a['wiki'] !== 'enwiki', $a['wiki'] ] <=> [ $b['wiki'] !== 'enwiki', $b['wiki'] ];
+	usort( $blocks, $order );
+	usort( $history, $order );
+	return [
+		'result'=>[ 'blocked'=>(bool)$blocks, 'blocks'=>$blocks, 'history'=>$history, 'globalhistory'=>array_values( $global ) ],
+		'expires_at'=>$until,
+	];
+}
+
+function ipcheckWmRow( $ip, $scope, $force ) {
+	$title = $scope === 'global' ? 'Wikimedia global blocks' : 'Blocks on all projects';
 	$addr = @inet_pton( $ip );
 	if( $addr === false ) { return [ 'title'=>$title, 'error'=>'Invalid IP address.' ]; }
 	$ip = inet_ntop( $addr );
-	$scope = $local ? 'enwiki' : 'global';
 	$item = ipcheckCache()->getItem( "wm.$scope." . bin2hex( $addr ) );
 	if( !$force && $item->isHit() ) { return $item->get(); }
-	$row = [ 'title'=>$title, 'ip'=>$ip ] + ipcheckWmFetch( $ip, $local );
+	$row = [ 'title'=>$title, 'ip'=>$ip ] + ( $scope === 'global' ? ipcheckWmFetch( $ip ) : ipcheckLocalBlocks( $ip ) );
 	$row['checked_at'] = gmdate( 'Y-m-d H:i:s' ) . ' UTC';
 	$row['expires_at'] ??= time() + 10;
 	$item->set( $row );
@@ -1460,15 +1554,15 @@ if( isset( $need['portscan'] ) ) {
 // These have their own cache entries.
 $refreshProxycheck = $refresh || ( $_GET['refreshproxycheck'] ?? '' ) === '1';
 $refreshBlocks = $refresh || ( $_GET['refreshblocks'] ?? '' ) === '1';
-$proxycheck = $globalBlocks = $enwikiBlocks = null;
+$proxycheck = $globalBlocks = $localBlocks = null;
 $tasks[] = function() use ( &$proxycheck, $ip, $mysqli, $refreshProxycheck ) {
 	$proxycheck = ipcheckPCRow( $ip, getenv( 'PROXYCHECK_KEY' ) ?: '', $mysqli, $refreshProxycheck );
 };
 $tasks[] = function() use ( &$globalBlocks, $ip, $refreshBlocks ) {
-	$globalBlocks = ipcheckWmRow( $ip, false, $refreshBlocks );
+	$globalBlocks = ipcheckWmRow( $ip, 'global', $refreshBlocks );
 };
-$tasks[] = function() use ( &$enwikiBlocks, $ip, $refreshBlocks ) {
-	$enwikiBlocks = ipcheckWmRow( $ip, true, $refreshBlocks );
+$tasks[] = function() use ( &$localBlocks, $ip, $refreshBlocks ) {
+	$localBlocks = ipcheckWmRow( $ip, 'local', $refreshBlocks );
 };
 ipcheckParallel( $tasks );
 
@@ -1522,7 +1616,7 @@ $out['webhost']['result'] = checkWebhost( $out['proxycheck'], $out['ripestat'] )
 $out['computeHosts'] = [ 'title'=>'Compute Hosts' ] + ipcheckCloud( $mysqli, $ip );
 $out['icloudRelay'] += ipcheckRelay( $mysqli, $ip );
 unset( $out['hola'] );
-$out = [ 'globalblocks'=>$globalBlocks, 'enwikiBlocks'=>$enwikiBlocks ] + $out;
+$out = [ 'globalblocks'=>$globalBlocks, 'localblocks'=>$localBlocks ] + $out;
 $summary = ipcheckSummary( $out );
 $host = gethostbyaddr( $ip );
 if( $host === FALSE || $host == $ip ) { $hostname = $ip; } else { $hostname = "$ip - $host"; }
