@@ -90,6 +90,10 @@ function ipcheckLoginPage( $lookup = null, int $status = 200 ): never {
     header( 'Referrer-Policy: no-referrer' );
     header( 'X-Robots-Tag: noindex, nofollow' );
     header( "Content-Security-Policy: default-src 'none'; style-src 'nonce-$styleNonce'; base-uri 'none'; frame-ancestors 'none'" );
+    $version = ipcheckVersion();
+    if( $version !== '' ) {
+    	$version = ' · Current version: <a target="_blank" rel="noopener noreferrer" href="https://github.com/MadMaxWP/ipcheck/commit/' . $version . '">' . $version . '</a>';
+    }
     echo <<<HTML
 <!doctype html>
 <html lang="en">
@@ -207,7 +211,7 @@ footer.col-sm-12{padding-bottom:15px}
         </div>
         <div>
             <a target="_blank" rel="noopener noreferrer" href="https://github.com/MadMaxWP/ipcheck">View source</a>
-            · <a target="_blank" rel="noopener noreferrer" href="stats.php">Stats</a>
+            · <a target="_blank" rel="noopener noreferrer" href="stats.php">Stats</a>$version
         </div>
     </footer>
 </main>
