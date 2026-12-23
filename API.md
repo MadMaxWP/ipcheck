@@ -25,6 +25,22 @@ Example result (shortened):
       "blocks": []
     }
   },
+  "localblocks": {
+    "title": "Blocks on all projects",
+    "result": {
+      "blocked": true,
+      "blocks": [
+        {
+          "wiki": "frwiki",
+          "target": "8.8.8.0/24",
+          "reason": "Proxy ouvert",
+          "flags": ["Account creation disabled"],
+          "expiry": "2029-10-03T12:08:36Z"
+        }
+      ],
+      "history": []
+    }
+  },
   "proxycheck": {
     "title": "proxycheck.io",
     "result": {
