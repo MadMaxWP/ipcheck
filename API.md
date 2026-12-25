@@ -51,7 +51,15 @@ Example result (shortened):
         "hosting": true
       },
       "proxy": true,
-      "riska": 66
+      "riska": 66,
+      "coordinates": {
+        "latitude": 37.751,
+        "longitude": -97.822,
+        "city": null,
+        "region": null,
+        "country": "United States",
+        "country_code": "US"
+      }
     }
   },
   "ipHub": {
@@ -73,5 +81,7 @@ Example result (shortened):
   }
 }
 ```
+
+`coordinates` is in the results of proxycheck.io, IPQualityScore, VPNAPI.io and ipstack when they know the place. Without a `city` it is only the middle of the country.
 
 Misusing or overusing the API is grounds for a ban. We have finite resources, please don't take more than your share.

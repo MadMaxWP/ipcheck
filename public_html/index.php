@@ -24,6 +24,7 @@ SOFTWARE. */
 
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../location.php';
 
 $email = ipcheckEnv( 'GETIPINTEL_EMAIL' );
 $iphubkey = ipcheckEnv( 'IPHUB_KEY' );
@@ -216,6 +217,8 @@ function ipcheckProviderResult( $provider, $ip, $http, $raw ) {
 			$value = $body['location'][$field] ?? null;
 			if( is_string( $value ) && trim( $value ) !== '' ) { $result['location'][$field] = trim( $value ); }
 		}
+		$place = ipcheckLocation( $body['location'] ?? [] );
+		if( $place ) { $result['coordinates'] = $place; }
 		return [ 'result' => $result ];
 	}
 	$block = $body['data']['block'] ?? null;
@@ -787,6 +790,8 @@ function ipcheckPCParse( $ip, $http, $json ) {
 		$asn = ipcheckASN( $net['asn'] ?? null );
 		if( $asn !== null ) { $r['network']['asn'] = $asn; }
 	}
+	$place = ipcheckLocation( $entry['location'] ?? [] );
+	if( $place ) { $r['coordinates'] = $place; }
 	$labels = [];
 	foreach( [ 'anonymous'=>'Anonymous', 'proxy'=>'Proxy', 'vpn'=>'VPN', 'tor'=>'Tor',
 			'hosting'=>'Hosting', 'scraper'=>'Scraper', 'compromised'=>'Compromised' ] as $name=>$label ) {
@@ -976,6 +981,8 @@ function ipcheckSourceJson( $source, $ip, $key = '' ) {
 				$location[$name] = trim( (string)$v );
 			}
 		}
+		$place = ipcheckLocation( $body );
+		if( $place ) { $location['coordinates'] = $place; }
 		return [ 'result' => $location ?: [ 'notice' => 'ipstack returned no location for this IP.' ] ];
 	}
 	if( $source === 'stopforumspam' ) {
@@ -1427,6 +1434,8 @@ if( isset( $need['ipQualityScore'] ) ) {
 					'bot_status' => (bool)( $ipqualityscore['bot_status'] ?? false ),
 					'fraud_score' => $ipqualityscore['fraud_score'] ?? 0
 				];
+				$place = ipcheckLocation( $ipqualityscore );
+				if( $place ) { $out['ipQualityScore']['result']['coordinates'] = $place; }
 				updateRes( $mysqli, "res_ipqs_isp", $ipqualityscore['ISP'] ?? '' );
 				updateRes( $mysqli, "res_ipqs_proxy", (int)( $ipqualityscore['proxy'] ?? 0 ) );
 				updateRes( $mysqli, "res_ipqs_vpn", (int)( $ipqualityscore['vpn'] ?? 0 ) );
@@ -1636,6 +1645,7 @@ if( $apimode === "true" ) {
 		'ip' => $ip,
         'out' => $out,
 		'summary' => $summary,
+		'map' => ipcheckMap( $out ),
 		'wikiurl' => $wikiurl,
 		'ipbase' => $ipbase,
 		'apikey' => $apikey,
