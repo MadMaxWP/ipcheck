@@ -2,7 +2,7 @@
 
 Tool to help identify proxies, VPNs and webhosts: https://ipcheck.toolforge.org/
 
-Originally written by [SQL](https://en.wikipedia.org/wiki/User:SQL). Maintained by [MusikAnimal](https://en.wikipedia.org/wiki/User:MusikAnimal) and [Max](https://meta.wikimedia.org/wiki/User:Max).
+Originally written by [SQL](https://en.wikipedia.org/wiki/User:SQL), with major rewrites by [Max](https://meta.wikimedia.org/wiki/User:Max). Maintained by [MusikAnimal](https://en.wikipedia.org/wiki/User:MusikAnimal) and Max.
 
 ## Setup
 
