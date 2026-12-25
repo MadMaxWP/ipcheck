@@ -352,6 +352,27 @@
         </table>
     </div>
 </div>
+{% if map.places %}
+<div class="panel panel-default">
+    <div class="panel-heading"><h3 class="panel-title"><strong>Approximate location</strong></h3></div>
+    <div id="map" style="display: none; height: 320px; z-index: 0; font-size: 12px" data-places="{{ map.places|json_encode }}"></div>
+    <table class="table">
+        <tbody>
+        {% for place in map.places %}
+            <tr><td>{{ place.source }}</td><td>{{ place.name ?: 'Unknown' }}{% if not place.exact %} <span class="text-muted">(country only)</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <div class="panel-footer">
+        {% if map.disagree %}<span class="text-warning">Sources disagree on the country.</span>{% endif %}
+        <small class="text-muted">This is the network, the person can be somewhere else.</small>
+    </div>
+</div>
+<link rel="stylesheet" href="https://tools-static.wmflabs.org/cdnjs/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://tools-static.wmflabs.org/cdnjs/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="map.js"></script>
+{% endif %}
+
 {# IPCheck Wikimedia blocks compatible panel #}
 {% for wmKey in ['globalblocks', 'localblocks'] %}
     {% if out[wmKey] is defined %}
