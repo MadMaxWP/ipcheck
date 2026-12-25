@@ -1149,6 +1149,48 @@ function ipcheckHub( $ip, $key ) {
 	return [ 'result'=>$result ];
 }
 
+// open ports seen by shodan's own weekly scans, nothing is scanned from here
+function ipcheckInternetDb( $ip ) {
+	$response = ipcheckV4Request( 'https://internetdb.shodan.io/' . $ip );
+	$error = $response['error'] ?? '';
+	if( str_contains( $error, '(HTTP 404)' ) ) { return [ 'result'=>[ 'notice'=>'Shodan has seen no open ports on this IP.' ] ]; }
+	if( str_contains( $ip, ':' ) && preg_match( '/\(HTTP 4(00|22)\)/', $error ) ) {
+		return [ 'result'=>[ 'notice'=>'InternetDB did not accept this IPv6 address.' ] ];
+	}
+	if( $error !== '' ) { return $response; }
+	$data = $response['data'];
+	if( !ipcheckV4SameIP( $ip, $data['ip'] ?? null ) || !is_array( $data['ports'] ?? null ) ) {
+		return [ 'error'=>'No valid InternetDB result returned.' ];
+	}
+	$list = fn( $key, $pattern ) => array_slice( array_values( array_filter( (array)( $data[$key] ?? [] ),
+		fn( $v ) => is_string( $v ) && preg_match( $pattern, $v ) ) ), 0, 10 );
+	return [ 'result'=>[
+		'ports' => array_values( array_filter( $data['ports'], 'is_int' ) ),
+		'tags' => $list( 'tags', '/^[a-z0-9 _-]{1,40}$/Di' ),
+		'hostnames' => $list( 'hostnames', '/^[a-z0-9._-]{1,253}$/Di' ),
+	] ];
+}
+
+function ipcheckAbuseIpDb( $ip, $key ) {
+	if( trim( $key ) === '' ) { return [ 'error'=>'AbuseIPDB API key is missing.' ]; }
+	$response = ipcheckV4Request( 'https://api.abuseipdb.com/api/v2/check?' . http_build_query( [ 'ipAddress'=>$ip, 'maxAgeInDays'=>90 ] ), [ 'Key: ' . trim( $key ) ] );
+	if( isset( $response['error'] ) ) { return $response; }
+	$data = $response['data']['data'] ?? null;
+	$score = $data['abuseConfidenceScore'] ?? null;
+	if( !ipcheckV4SameIP( $ip, $data['ipAddress'] ?? null ) || !is_int( $score ) || $score < 0 || $score > 100 || !is_int( $data['totalReports'] ?? null ) ) {
+		return [ 'error'=>'No valid AbuseIPDB result returned.' ];
+	}
+	$last = $data['lastReportedAt'] ?? null;
+	$last = is_string( $last ) ? strtotime( $last ) : false;
+	return [ 'result'=>[
+		'score' => $score,
+		'reports' => $data['totalReports'],
+		'reporters' => (int)( $data['numDistinctUsers'] ?? 0 ),
+		'last_report' => $last ? gmdate( 'Y-m-d H:i:s', $last ) . ' UTC' : null,
+		'usage' => is_string( $data['usageType'] ?? null ) ? $data['usageType'] : null,
+	] ];
+}
+
 function checkSpamcop( $ip ) {
 	if( !filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) ) {
 		return [ 'result'=>[ 'notice'=>'SpamCop lookup available for IPv4 only.' ] ];
@@ -1361,6 +1403,12 @@ $out = [
 	'dshield' => [
 		'title' => 'DShield'
 	],
+	'abuseipdb' => [
+		'title' => 'AbuseIPDB'
+	],
+	'internetdb' => [
+		'title' => 'Shodan InternetDB'
+	],
 	'cache' => [
 		'title' => 'Cache'
 	]
@@ -1376,7 +1424,7 @@ $need = [];
 $checkedTimes = [];
 $expiryTimes = [];
 foreach( [ 'ripestat', 'getIPIntel', 'ipQualityScore', 'ipHub', 'vpnapi', 'ipHunter', 'ipstack',
-	'stopforumspam', 'tor', 'spamhaus', 'spamcop', 'dshield', 'portscan' ] as $id ) {
+	'stopforumspam', 'tor', 'spamhaus', 'spamcop', 'dshield', 'abuseipdb', 'internetdb', 'portscan' ] as $id ) {
 	if( !isset( $out[$id] ) ) { continue; }
 	$item = $cache->getItem( "row.$id.$hex" );
 	if( $refresh || !$item->isHit() ) { $need[$id] = true; continue; }
@@ -1536,6 +1584,25 @@ if( isset( $need['dshield'] ) ) {
 		} else {
 			$out['dshield'] += ipcheckSourceJson( 'dshield', $ip );
 		}
+	};
+}
+
+// AbuseIPDB setup
+if( isset( $need['abuseipdb'] ) ) {
+	$tasks[] = function() use ( &$out, $ip ) {
+		$key = getenv( 'ABUSEIPDB_KEY' ) ?: '';
+		if( $key !== '' && reportHit( 'abuseipdb' ) ) {
+			$out['abuseipdb']['error'] = 'IPCheck local query limit reached.';
+		} else {
+			$out['abuseipdb'] += ipcheckAbuseIpDb( $ip, $key );
+		}
+	};
+}
+
+// Shodan InternetDB setup
+if( isset( $need['internetdb'] ) ) {
+	$tasks[] = function() use ( &$out, $ip ) {
+		$out['internetdb'] += ipcheckInternetDb( $ip );
 	};
 }
 

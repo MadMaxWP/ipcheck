@@ -11,7 +11,7 @@ Runs on the Toolforge build service. Pushing to `main` deploys it.
 Set these with `toolforge envvars create`:
 
 * `OAUTH_CONSUMER_KEY`, `OAUTH_CONSUMER_SECRET`
-* `PROXYCHECK_KEY`, `VPNAPI_KEY`, `IPHUNTER_KEY`, `IPHUB_KEY`, `IPQS_KEY`, `IPSTACK_KEY`
+* `PROXYCHECK_KEY`, `VPNAPI_KEY`, `IPHUNTER_KEY`, `IPHUB_KEY`, `IPQS_KEY`, `IPSTACK_KEY`, `ABUSEIPDB_KEY`
 * `GETIPINTEL_EMAIL`
 
 ## API

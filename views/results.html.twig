@@ -148,6 +148,22 @@
                                 {% if data.result.location is defined and data.result.location is not empty %}
                                     Approximate location: {{ data.result.location|join(', ')|e }}<br/>
                                 {% endif %}
+                            {% elseif serviceId == 'abuseipdb' and data.result.score is defined %}
+                                {% if data.result.reports %}
+                                    Abuse score: {{ data.result.score }}/100<br/>
+                                    {{ data.result.reports|number_format }} report{{ data.result.reports == 1 ? '' : 's' }} from {{ data.result.reporters|number_format }} {{ data.result.reporters == 1 ? 'person' : 'people' }} in the last 90 days<br/>
+                                    {% if data.result.last_report %}Last report: {{ data.result.last_report }}<br/>{% endif %}
+                                {% else %}
+                                    No reports in the last 90 days<br/>
+                                {% endif %}
+                                {% if data.result.usage %}Usage: {{ data.result.usage }}<br/>{% endif %}
+                                <a target="_blank" href="https://www.abuseipdb.com/check/{{ ip|url_encode }}">Details</a>
+                            {% elseif serviceId == 'internetdb' and data.result.ports is defined %}
+                                {% set usual = {'500': 'IPsec VPN', '1080': 'SOCKS proxy', '1194': 'OpenVPN', '1701': 'L2TP VPN', '1723': 'PPTP VPN', '3128': 'HTTP proxy', '4500': 'IPsec VPN', '8118': 'HTTP proxy', '51820': 'WireGuard'} %}
+                                Open ports: {% for port in data.result.ports %}{% if usual[port] is defined %}<strong>{{ port }}</strong> (often {{ usual[port] }}){% else %}{{ port }}{% endif %}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}<br/>
+                                {% if data.result.tags %}Tags: {{ data.result.tags|join(', ') }}<br/>{% endif %}
+                                {% if data.result.hostnames %}Hostnames: {{ data.result.hostnames|join(', ') }}<br/>{% endif %}
+                                <small class="text-muted">From weekly scans by Shodan</small>
                             {% elseif data.result is iterable and data.result is not empty %}
                                 {% if data.result.notice is defined %}
                                     <span class="text-muted">{{ data.result.notice|e }}</span><br/>

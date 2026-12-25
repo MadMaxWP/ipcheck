@@ -82,6 +82,8 @@ Example result (shortened):
 }
 ```
 
+`abuseipdb` has the `score` (0-100) and `reports` of the last 90 days, `internetdb` the open `ports`, `tags` and `hostnames`. They don't count in the `summary`.
+
 `coordinates` is in the results of proxycheck.io, IPQualityScore, VPNAPI.io and ipstack when they know the place. Without a `city` it is only the middle of the country.
 
 Misusing or overusing the API is grounds for a ban. We have finite resources, please don't take more than your share.

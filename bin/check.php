@@ -17,7 +17,7 @@ foreach( [ 'OAUTH_CONSUMER_KEY', 'OAUTH_CONSUMER_SECRET', 'TOOL_TOOLSDB_USER', '
 	'TOOL_REPLICA_USER', 'TOOL_REPLICA_PASSWORD' ] as $name ) {
 	report( $name, ipcheckEnv( $name ) !== '' );
 }
-foreach( [ 'PROXYCHECK_KEY', 'VPNAPI_KEY', 'IPHUNTER_KEY', 'IPHUB_KEY', 'IPQS_KEY', 'IPSTACK_KEY',
+foreach( [ 'PROXYCHECK_KEY', 'VPNAPI_KEY', 'IPHUNTER_KEY', 'IPHUB_KEY', 'IPQS_KEY', 'IPSTACK_KEY', 'ABUSEIPDB_KEY',
 	'GETIPINTEL_EMAIL' ] as $name ) {
 	report( $name, ipcheckEnv( $name ) !== '', '', false );
 }
